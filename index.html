@@ -73,10 +73,11 @@
     <h2>Assumptions</h2>
     <ul style="font-size:.82rem;margin:0;padding-left:18px">
       <li>+x is the direction of travel along the slope; &theta; &gt; 0 uphill, &lt; 0 downhill.</li>
-      <li>Constant speed (equilibrium); F<sub>r</sub> = C<sub>rr</sub>&middot;N; air drag and blade load ignored.</li>
+      <li>The applied horizontal handle component F<sub>h</sub> (ground frame) drives everything; the handle force F follows from F<sub>h</sub> and the angles.</li>
+      <li>F<sub>r</sub> = C<sub>rr</sub>&middot;N; air drag and blade load ignored.</li>
       <li>Push: force presses the mower into the ground (adds to N). Pull: force lifts the mower (reduces N).</li>
-      <li>Negative handle force = operator holds the mower back (steep downhill).</li>
-      <li>Speed = v<sub>max</sub>&middot;max(0, 1 &minus; |F|/F<sub>max</sub>): slows down as the required force nears the comfortable limit.</li>
+      <li>Negative F<sub>h</sub> = operator holds the mower back (steep downhill).</li>
+      <li>Speed from net force: a = F<sub>net</sub>/m; v = min(v<sub>max</sub>, &radic;(2&middot;max(0,a)&middot;d)) with a fixed stroke d = 1 m; 0 if F<sub>net</sub> &le; 0.</li>
     </ul>
   </section>
 </div>
@@ -93,6 +94,7 @@
 /* ---------- MODEL (pure function; mirrored by the spreadsheet) ---------- */
 // MODEL-START
 const G = 9.81;
+const STROKE = 1.0;   // m, fixed push-stroke distance used for the speed estimate
 function compute(i) {
   const D = Math.PI / 180;
   const s = i.mode === 'push' ? 1 : -1;
@@ -102,17 +104,22 @@ function compute(i) {
   r.W = i.mass * G;
   r.Wpar = r.W * Math.sin(th);
   r.Wperp = r.W * Math.cos(th);
+  // reference: handle force that gives constant speed (equilibrium)
   r.denom = Math.cos(al) - s * i.crr * Math.sin(al);
-  r.F = (r.Wpar + i.crr * r.Wperp) / r.denom;
+  r.Freq = (r.Wpar + i.crr * r.Wperp) / r.denom;
+  r.hden = Math.cos(al) * Math.cos(th) + s * Math.sin(al) * Math.sin(th);
+  r.Fhreq = r.Freq * r.hden;
+  // applied: horizontal ground-frame handle component Fh drives everything
+  r.Fh = i.fh;
+  r.F = Math.abs(r.hden) < 1e-9 ? 0 : r.Fh / r.hden;
   r.Fx = r.F * Math.cos(al);
   r.Fn = s * r.F * Math.sin(al);          // + = pressing into slope
+  r.Fwy = r.Fx * Math.sin(th) - r.Fn * Math.cos(th);   // world vertical (+ up)
   r.N = r.Wperp + r.Fn;
   r.Fr = i.crr * r.N;
-  r.balance = r.Fx - r.Wpar - r.Fr;       // should be 0
-  r.Fwx = r.Fx * Math.cos(th) + r.Fn * Math.sin(th);   // world horizontal
-  r.Fwy = r.Fx * Math.sin(th) - r.Fn * Math.cos(th);   // world vertical (+ up)
-  r.v = i.vmax * Math.max(0, 1 - Math.abs(r.F) / i.fmax);
-  r.Fmax_ok = Math.abs(r.F) <= i.fmax ? 1 : 0;
+  r.Fnet = r.Fx - r.Wpar - r.Fr;          // net force along slope
+  r.a = r.Fnet / i.mass;
+  r.v = Math.min(i.vmax, Math.sqrt(2 * Math.max(0, r.a) * STROKE));
   return r;
 }
 // MODEL-END
@@ -124,8 +131,8 @@ const DEFS = [
   { id: 'theta',  label: 'Hill angle θ (° , + uphill)',     min: -30, max: 30, step: 0.5, v: 10 },
   { id: 'alpha',  label: 'Handle angle α (° above surface)', min: 10, max: 80, step: 1, v: 40 },
   { id: 'mode',   label: 'Push / pull',                     options: ['push', 'pull'], v: 'push' },
+  { id: 'fh',     label: 'Handle comp. horizontal Fh (N, ground frame, + = travel dir.)', min: -300, max: 400, step: 1, v: 130 },
   { id: 'vmax',   label: 'Max walking speed (m/s)',          min: 0.5, max: 2.5, step: 0.05, v: 1.4 },
-  { id: 'fmax',   label: 'Max comfortable handle force (N)', min: 30, max: 400, step: 5, v: 250 },
 ];
 const inputsEl = document.getElementById('inputs');
 const vals = {};
@@ -156,24 +163,25 @@ const f = (x, p = 2) => isFinite(x) ? x.toFixed(p) : '—';
 function update() {
   const r = compute(vals), i = vals, s = r.s;
   const warn = [];
-  const bad = !(r.denom > 0);
-  if (bad) warn.push('Handle is so shallow/pull so strong that the mower self-jams: cosα − s·Crr·sinα ≤ 0. No finite force works.');
+  if (Math.abs(r.hden) < 0.02) warn.push('Handle is nearly vertical in the ground frame (cosα·cosθ + s·sinα·sinθ ≈ 0): a horizontal force Fh cannot be applied through it.');
   if (r.N < 0) warn.push('Normal force is negative: a strong pull lifts the wheels off the ground; results are not physical.');
-  if (!bad && Math.abs(r.F) > i.fmax) warn.push(`Required handle force ${f(Math.abs(r.F), 1)} N exceeds the comfortable limit ${i.fmax} N.`);
-  if (!bad && r.F < 0) warn.push('Negative handle force: the operator must hold the mower back on this downhill.');
+  if (r.Fnet < 0 && r.v === 0) warn.push('Net force along the slope is ≤ 0: the mower does not accelerate (speed 0).');
   document.getElementById('warnings').innerHTML = warn.map(w => `<div class="warn">${w}</div>`).join('');
 
   document.getElementById('cards').innerHTML = [
     ['Weight W', r.W],
     ['Gravity along slope W∥', r.Wpar],
     ['Gravity normal W⊥', r.Wperp],
-    ['Required handle force F', r.F],
+    ['Applied handle horizontal Fh', r.Fh],
+    ['Handle force along handle F', r.F],
     ['Handle along slope Fx', r.Fx],
     ['Handle normal Fn (into slope)', r.Fn],
-    ['Handle horizontal (ground)', r.Fwx],
     ['Handle vertical (ground)', r.Fwy],
     ['Normal force N', r.N],
     ['Rolling resistance Fr', r.Fr],
+    ['Net force along slope Fnet', r.Fnet],
+    ['Equilibrium handle force F (ref.)', r.Freq],
+    ['Equilibrium horizontal Fh (ref.)', r.Fhreq],
   ].map(c => `<tr><td>${c[0]}</td><td class="num">${f(c[1], 1)} N</td></tr>`).join('') +
     `<tr class="grp"><td colspan="2">Speed</td></tr><tr><td>Mowing speed</td><td class="num">${f(r.v, 2)} m/s</td></tr><tr><td></td><td class="num">${f(r.v * 2.23694, 2)} mph</td></tr>`;
 
@@ -184,18 +192,23 @@ function update() {
     ['Gravity along slope W∥', 'W·sinθ  (+ resists uphill travel)', r.Wpar, 'N'],
     ['Gravity normal to slope W⊥', 'W·cosθ', r.Wperp, 'N'],
     ['Handle force (' + (s === 1 ? 'push' : 'pull') + ')'],
-    ['Denominator', 'cosα − s·Crr·sinα  (s = ' + (s === 1 ? '+1 push' : '−1 pull') + ')', r.denom, ''],
-    ['Required handle force F', '(W∥ + Crr·W⊥) / denominator', r.F, 'N'],
+    ['Applied horizontal handle component Fh', 'input (ground frame, + in travel direction)', r.Fh, 'N'],
+    ['Horizontal factor', 'cosα·cosθ + s·sinα·sinθ', r.hden, ''],
+    ['Handle force along handle F', 'Fh / horizontal factor', r.F, 'N'],
     ['Handle comp. along slope Fx', 'F·cosα', r.Fx, 'N'],
     ['Handle comp. normal to slope (into slope) Fn', 's·F·sinα  (push presses down, pull lifts)', r.Fn, 'N'],
-    ['Handle comp. horizontal (ground frame)', 'Fx·cosθ + Fn·sinθ', r.Fwx, 'N'],
     ['Handle comp. vertical (ground frame, + up)', 'Fx·sinθ − Fn·cosθ', r.Fwy, 'N'],
     ['Normal force & rolling resistance'],
     ['Normal force N', 'W⊥ + Fn', r.N, 'N'],
     ['Rolling resistance Fr', 'Crr · N', r.Fr, 'N'],
-    ['Check: Fx − W∥ − Fr', 'should be 0', r.balance, 'N'],
+    ['Net force along slope Fnet', 'Fx − W∥ − Fr', r.Fnet, 'N'],
+    ['Reference: equilibrium (constant speed)'],
+    ['Denominator', 'cosα − s·Crr·sinα', r.denom, ''],
+    ['Equilibrium handle force F', '(W∥ + Crr·W⊥) / denominator', r.Freq, 'N'],
+    ['Equilibrium horizontal Fh', 'F·(cosα·cosθ + s·sinα·sinθ)', r.Fhreq, 'N'],
     ['Speed'],
-    ['Mowing speed v', 'vmax · max(0, 1 − |F|/Fmax)', r.v, 'm/s'],
+    ['Acceleration a', 'Fnet / m', r.a, 'm/s²'],
+    ['Mowing speed v', 'min(vmax, √(2·max(0,a)·d)),  d = ' + STROKE + ' m stroke', r.v, 'm/s'],
     ['Mowing speed', 'v × 2.23694', r.v * 2.23694, 'mph'],
   ];
   document.querySelector('#calc tbody').innerHTML = rows.map(x => x.length === 1
@@ -347,9 +360,11 @@ function renderDiagram(svg, cfg, fallbackAspect) {
 
 function drawDiagram(r, i) {
   const s = r.s;
-  const biggest = Math.max(Math.abs(r.W), Math.abs(r.N), Math.abs(r.F), 1);
+  const biggest = Math.max(Math.abs(r.W), Math.abs(r.N), Math.abs(r.F), Math.abs(r.Fh), 1);
   const scale = 130 / biggest;
   const oy = -20;
+  const th = i.theta * Math.PI / 180;
+  const fhv = [r.Fh * Math.cos(th), r.Fh * Math.sin(th)];
   const detailed = [
     { v: [-r.Wpar, 0], o: [0, oy], color: '#777', label: 'W∥', dash: true },
     { v: [0, r.Wperp], o: [0, oy], color: '#777', label: 'W⊥', dash: true },
@@ -359,6 +374,7 @@ function drawDiagram(r, i) {
     { v: [r.Fx, r.Fn], o: [0, oy], color: '#17c', label: 'F' },
     { v: [r.Fx, 0], o: [0, oy], color: '#59c', label: 'Fx', dash: true },
     { v: [0, r.Fn], o: [0, oy], color: '#59c', label: 'Fn', dash: true },
+    { v: fhv, o: [0, oy], color: '#c4a', label: 'Fh', dash: true },
   ];
   const d1 = renderDiagram(document.getElementById('diagram'),
     { theta: i.theta, scale, font: 13, arrows: detailed, shapes: true, alpha: i.alpha, push: s === 1, handleLen: 110 }, 760 / 420);
@@ -366,7 +382,7 @@ function drawDiagram(r, i) {
     `θ = ${f(i.theta, 1)}°, α = ${f(i.alpha, 0)}°, ${s === 1 ? 'push' : 'pull'}; travel direction is +x along the slope` +
     (d1.omitted.length ? `; ~zero: ${d1.omitted.join(', ')}` : '');
   document.getElementById('legend').innerHTML = [
-    ['#222', 'Weight'], ['#777', 'W∥, W⊥'], ['#1a7', 'Normal N'], ['#d60', 'Rolling resistance'], ['#17c', 'Handle force F'], ['#59c', 'Fx, Fn components'],
+    ['#222', 'Weight'], ['#777', 'W∥, W⊥'], ['#1a7', 'Normal N'], ['#d60', 'Rolling resistance'], ['#17c', 'Handle force F'], ['#59c', 'Fx, Fn components'], ['#c4a', 'Applied horizontal Fh'],
   ].map(l => `<span><i style="background:${l[0]}"></i>${l[1]}</span>`).join('');
 
   const fbd = [
@@ -374,6 +390,7 @@ function drawDiagram(r, i) {
     { v: [0, -r.N], o: [0, 0], color: '#1a7', label: `N = ${f(r.N, 0)} N`, name: 'N' },
     { v: [-r.Fr, 0], o: [0, 0], color: '#d60', label: `Fr = ${f(r.Fr, 0)} N`, name: 'Fr' },
     { v: [r.Fx, r.Fn], o: [0, 0], color: '#17c', label: `F = ${f(r.F, 0)} N`, name: 'F' },
+    { v: fhv, o: [0, 0], color: '#c4a', label: `Fh = ${f(r.Fh, 0)} N`, name: 'Fh', dash: true },
   ];
   const d2 = renderDiagram(document.getElementById('fbd'),
     { theta: i.theta, scale, font: 14, arrows: fbd }, 400 / 300);
