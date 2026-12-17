@@ -1,6 +1,6 @@
 # Lawn Mower Hill Forces Simulator
 
-Estimates handle force, normal force, rolling resistance and mowing speed for pushing or pulling a lawn mower up or down a hill. Live-updating, no animation.
+Estimates handle force, normal force, rolling resistance for pushing or pulling a lawn mower up or down a hill. Live-updating, no animation.
 
 ## Files
 - `index.html` – self-contained page (open in a browser; no build). Four landscape columns (stacked on narrow screens): inputs, force diagrams (simple force-arrow FBD + detailed diagram), step-by-step calculations, and a forces-only results list.
@@ -22,3 +22,4 @@ A Google Sheet could not be created directly, so import the workbook: Drive → 
 
 ## Verification
 `python tools/verify.py` – page (Node) and spreadsheet (formulas) agree to <1e-6 on uphill push, downhill push, flat pull and uphill pull cases (e.g. 10°, 40 kg, Crr 0.08, α 40°: F ≈ 138.6 N, N ≈ 475.5 N).
+
