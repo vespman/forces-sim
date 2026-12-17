@@ -5,19 +5,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lawn Mower Hill Forces Simulator</title>
 <style>
-  body { font-family: system-ui, Segoe UI, Arial, sans-serif; margin: 0; background: #f4f6f4; color: #1d2b1d; }
-  header { background: #2f6b2f; color: #fff; padding: 12px 20px; }
-  header h1 { margin: 0; font-size: 1.3rem; }
-  main { display: grid; grid-template-columns: 250px minmax(0, 1.2fr) minmax(0, 1.1fr) 230px; gap: 12px; padding: 12px; align-items: start; }
-  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
-  section { background: #fff; border-radius: 8px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.15); margin-bottom: 16px; }
-  h2 { font-size: 1.05rem; margin: 0 0 10px; color: #2f6b2f; }
-  .field { display: grid; grid-template-columns: 1fr 90px; gap: 2px 8px; margin-bottom: 10px; align-items: center; }
+  html, body { height: 100%; }
+  body { font-family: system-ui, Segoe UI, Arial, sans-serif; margin: 0; background: #f4f6f4; color: #1d2b1d; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  header { background: #2f6b2f; color: #fff; padding: 6px 16px; flex: none; }
+  header h1 { margin: 0; font-size: 1.1rem; }
+  main { display: grid; grid-template-columns: 250px minmax(0, 1.2fr) minmax(0, 1.1fr) 230px; gap: 12px; padding: 8px; flex: 1; min-height: 0; }
+  main > div { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; }
+  main > div.diagrams { overflow: hidden; }
+  main > div.diagrams section { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+  main > div.diagrams svg { flex: 1 1 0; min-height: 0; width: 100%; height: 100%; }
+  @media (max-width: 1100px), (max-height: 520px) {
+    html, body { height: auto; } body { display: block; overflow: auto; height: auto; }
+    main { display: block; } main > div { overflow: visible; }
+    main > div.diagrams section { display: block; } main > div.diagrams svg { height: auto; aspect-ratio: 4 / 3; }
+  }
+  section { background: #fff; border-radius: 8px; padding: 8px 12px; box-shadow: 0 1px 3px rgba(0,0,0,.15); margin-bottom: 8px; }
+  h2 { font-size: .95rem; margin: 0 0 6px; color: #2f6b2f; }
+  .field { display: grid; grid-template-columns: 1fr 90px; gap: 2px 8px; margin-bottom: 6px; align-items: center; }
   .field label { font-size: .88rem; }
   .field input[type=range] { grid-column: 1 / 3; width: 100%; }
   .field input[type=number], select { width: 100%; box-sizing: border-box; padding: 3px; }
-  table { border-collapse: collapse; width: 100%; font-size: .88rem; }
-  th, td { border-bottom: 1px solid #e0e6e0; padding: 4px 6px; text-align: left; vertical-align: top; }
+  table { border-collapse: collapse; width: 100%; font-size: .8rem; }
+  th, td { border-bottom: 1px solid #e0e6e0; padding: 2px 5px; text-align: left; vertical-align: top; }
   th { background: #eef3ee; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
   td.f { color: #556; font-family: Consolas, monospace; font-size: .82rem; }
@@ -27,7 +36,7 @@
   .card { background: #eef3ee; border-radius: 6px; padding: 8px; text-align: center; }
   .card b { display: block; font-size: 1.35rem; }
   .card span { font-size: .78rem; color: #455; }
-  svg { width: 100%; height: auto; background: #f8fbff; border: 1px solid #d5dde5; border-radius: 6px; }
+  svg { background: #f8fbff; border: 1px solid #d5dde5; border-radius: 6px; }
   .legend span { display: inline-block; margin-right: 14px; font-size: .82rem; }
   .legend i { display: inline-block; width: 18px; height: 4px; margin-right: 4px; vertical-align: middle; }
 </style>
@@ -41,14 +50,14 @@
     <div id="inputs"></div>
   </section>
 </div>
-<div>
+<div class="diagrams">
   <section>
     <h2>Free-body diagram (forces only)</h2>
-    <svg id="fbd" viewBox="0 0 400 300"></svg>
+    <svg id="fbd" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid meet"></svg>
   </section>
   <section>
     <h2>Detailed force diagram (slope frame)</h2>
-    <svg id="diagram" viewBox="0 0 760 420"></svg>
+    <svg id="diagram" viewBox="0 0 760 420" preserveAspectRatio="xMidYMid meet"></svg>
     <div class="legend" id="legend"></div>
   </section>
 </div>
@@ -64,7 +73,7 @@
       <li>Constant speed (equilibrium); F<sub>r</sub> = C<sub>rr</sub>&middot;N; air drag and blade load ignored.</li>
       <li>Push: force presses the mower into the ground (adds to N). Pull: force lifts the mower (reduces N).</li>
       <li>Negative handle force = operator holds the mower back (steep downhill).</li>
-      <li>Grip height = k &times; human height; L = (grip &minus; axle height)/sin&alpha;.</li>
+      <li>Speed = v<sub>max</sub>&middot;max(0, 1 &minus; |F|/F<sub>max</sub>): slows down as the required force nears the comfortable limit.</li>
     </ul>
   </section>
 </div>
@@ -81,7 +90,6 @@
 /* ---------- MODEL (pure function; mirrored by the spreadsheet) ---------- */
 // MODEL-START
 const G = 9.81;
-const AXLE_H = 0.10;   // m, wheel axle / handle pivot height
 function compute(i) {
   const D = Math.PI / 180;
   const s = i.mode === 'push' ? 1 : -1;
@@ -91,8 +99,6 @@ function compute(i) {
   r.W = i.mass * G;
   r.Wpar = r.W * Math.sin(th);
   r.Wperp = r.W * Math.cos(th);
-  r.grip = i.k * i.height;
-  r.L = (r.grip - AXLE_H) / Math.sin(al);
   r.denom = Math.cos(al) - s * i.crr * Math.sin(al);
   r.F = (r.Wpar + i.crr * r.Wperp) / r.denom;
   r.Fx = r.F * Math.cos(al);
@@ -102,6 +108,7 @@ function compute(i) {
   r.balance = r.Fx - r.Wpar - r.Fr;       // should be 0
   r.Fwx = r.Fx * Math.cos(th) + r.Fn * Math.sin(th);   // world horizontal
   r.Fwy = r.Fx * Math.sin(th) - r.Fn * Math.cos(th);   // world vertical (+ up)
+  r.v = i.vmax * Math.max(0, 1 - Math.abs(r.F) / i.fmax);
   r.Fmax_ok = Math.abs(r.F) <= i.fmax ? 1 : 0;
   return r;
 }
@@ -113,10 +120,9 @@ const DEFS = [
   { id: 'crr',    label: 'Rolling resistance coeff. Crr',   min: 0.01, max: 0.4, step: 0.005, v: 0.08 },
   { id: 'theta',  label: 'Hill angle θ (° , + uphill)',     min: -30, max: 30, step: 0.5, v: 10 },
   { id: 'alpha',  label: 'Handle angle α (° above surface)', min: 10, max: 80, step: 1, v: 40 },
-  { id: 'height', label: 'Human height (m)',                min: 1.4, max: 2.1, step: 0.01, v: 1.75 },
-  { id: 'k',      label: 'Grip height ratio k (of height)', min: 0.4, max: 0.7, step: 0.01, v: 0.55 },
   { id: 'mode',   label: 'Push / pull',                     options: ['push', 'pull'], v: 'push' },
-  { id: 'fmax',   label: 'Max comfortable handle force (N)', min: 30, max: 400, step: 5, v: 150 },
+  { id: 'vmax',   label: 'Max walking speed (m/s)',          min: 0.5, max: 2.5, step: 0.05, v: 1.4 },
+  { id: 'fmax',   label: 'Max comfortable handle force (N)', min: 30, max: 400, step: 5, v: 250 },
 ];
 const inputsEl = document.getElementById('inputs');
 const vals = {};
@@ -152,7 +158,6 @@ function update() {
   if (r.N < 0) warn.push('Normal force is negative: a strong pull lifts the wheels off the ground; results are not physical.');
   if (!bad && Math.abs(r.F) > i.fmax) warn.push(`Required handle force ${f(Math.abs(r.F), 1)} N exceeds the comfortable limit ${i.fmax} N.`);
   if (!bad && r.F < 0) warn.push('Negative handle force: the operator must hold the mower back on this downhill.');
-  if (r.L < 0 || !isFinite(r.L)) warn.push('Grip height is below the axle height; check the inputs.');
   document.getElementById('warnings').innerHTML = warn.map(w => `<div class="warn">${w}</div>`).join('');
 
   document.getElementById('cards').innerHTML = [
@@ -166,13 +171,12 @@ function update() {
     ['Handle vertical (ground)', r.Fwy],
     ['Normal force N', r.N],
     ['Rolling resistance Fr', r.Fr],
-  ].map(c => `<tr><td>${c[0]}</td><td class="num">${f(c[1], 1)} N</td></tr>`).join('');
+  ].map(c => `<tr><td>${c[0]}</td><td class="num">${f(c[1], 1)} N</td></tr>`).join('') +
+    `<tr class="grp"><td colspan="2">Speed</td></tr><tr><td>Mowing speed</td><td class="num">${f(r.v, 2)} m/s</td></tr><tr><td></td><td class="num">${f(r.v * 2.23694, 2)} mph</td></tr>`;
 
   const rows = [
-    ['Inputs & geometry'],
+    ['Weight'],
     ['Weight W', 'W = m·g (g = 9.81)', r.W, 'N'],
-    ['Grip height', 'k · H', r.grip, 'm'],
-    ['Handle length L', '(grip − 0.10) / sinα', r.L, 'm'],
     ['Gravity on the slope'],
     ['Gravity along slope W∥', 'W·sinθ  (+ resists uphill travel)', r.Wpar, 'N'],
     ['Gravity normal to slope W⊥', 'W·cosθ', r.Wperp, 'N'],
@@ -187,6 +191,9 @@ function update() {
     ['Normal force N', 'W⊥ + Fn', r.N, 'N'],
     ['Rolling resistance Fr', 'Crr · N', r.Fr, 'N'],
     ['Check: Fx − W∥ − Fr', 'should be 0', r.balance, 'N'],
+    ['Speed'],
+    ['Mowing speed v', 'vmax · max(0, 1 − |F|/Fmax)', r.v, 'm/s'],
+    ['Mowing speed', 'v × 2.23694', r.v * 2.23694, 'mph'],
   ];
   document.querySelector('#calc tbody').innerHTML = rows.map(x => x.length === 1
     ? `<tr class="grp"><td colspan="4">${x[0]}</td></tr>`
@@ -231,7 +238,7 @@ function drawDiagram(r, i) {
   g += arrow(0, r.Fn, '#7ad', 'Fn', true, 0, oy);
   const hill = `<g transform="translate(${cx},${cy}) rotate(${-th})">${g}</g>`;
   const wd = `<g stroke="#999" fill="#999" font-size="11"><line x1="40" y1="${cy + 110}" x2="140" y2="${cy + 110}" stroke-dasharray="3 3"/>
-    <text x="40" y="${cy + 126}" stroke="none">horizontal; θ = ${f(th, 1)}°, α = ${f(i.alpha, 0)}°, L = ${f(r.L, 2)} m</text></g>
+    <text x="40" y="${cy + 126}" stroke="none">horizontal; θ = ${f(th, 1)}°, α = ${f(i.alpha, 0)}°</text></g>
     <text x="20" y="24" font-size="13" fill="#333">Travel direction →  (+x along slope)   |   ${s === 1 ? 'PUSH' : 'PULL'}   |   arrows scaled to force</text>`;
   svg.innerHTML = wd + hill;
   document.getElementById('legend').innerHTML = [
@@ -254,3 +261,6 @@ update();
 </script>
 </body>
 </html>
+
+
+

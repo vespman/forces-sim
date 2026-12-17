@@ -11,20 +11,16 @@ INPUTS = [
     ("crr", "Rolling resistance coeff. Crr", 0.08, "-", "Input (grass 0.05-0.15)"),
     ("theta", "Hill angle θ (+ uphill, - downhill)", 10, "deg", "Input"),
     ("alpha", "Handle angle α above surface", 40, "deg", "Input"),
-    ("height", "Human height H", 1.75, "m", "Input"),
-    ("k", "Grip height ratio k", 0.55, "-", "Input"),
     ("mode", "Push or pull (type push / pull)", "push", "-", "Input (dropdown)"),
-    ("fmax", "Max comfortable handle force", 150, "N", "Input"),
+    ("vmax", "Max walking speed", 1.4, "m/s", "Input"),
+    ("fmax", "Max comfortable handle force", 250, "N", "Input"),
     ("g", "Gravity g", 9.81, "m/s²", "Constant"),
-    ("axle", "Axle / handle pivot height", 0.10, "m", "Constant"),
 ]
 # ("--", header) or (key, label, formula template, unit, note); {key} -> cell ref
 CALCS = [
     ("--", "Signs & geometry"),
     ("s", "Push/pull sign s", '=IF({mode}="push",1,-1)', "-", "+1 push, -1 pull"),
     ("W", "Weight W", "={mass}*{g}", "N", "m·g"),
-    ("grip", "Grip height", "={k}*{height}", "m", "k·H"),
-    ("L", "Handle length L", "=({grip}-{axle})/SIN(RADIANS({alpha}))", "m", "(grip-axle)/sinα"),
     ("--", "Gravity on the slope"),
     ("Wpar", "Gravity along slope W∥", "={W}*SIN(RADIANS({theta}))", "N", "W·sinθ"),
     ("Wperp", "Gravity normal to slope W⊥", "={W}*COS(RADIANS({theta}))", "N", "W·cosθ"),
@@ -50,6 +46,11 @@ CALCS = [
     ("rFwy", "Handle vertical (ground)", "={Fwy}", "N", ""),
     ("rN", "Normal force N", "={N}", "N", ""),
     ("rFr", "Rolling resistance Fr", "={Fr}", "N", ""),
+    ("rv", "Mowing speed", "={v}", "m/s", ""),
+    ("rmph", "Mowing speed", "={mph}", "mph", ""),
+    ("--", "Speed"),
+    ("v", "Mowing speed v", "={vmax}*MAX(0,1-ABS({F})/{fmax})", "m/s", "vmax·max(0,1-|F|/Fmax)"),
+    ("mph", "Mowing speed", "={v}*2.23694", "mph", ""),
     ("--", "Flags"),
     ("ok", "Within comfortable force limit?", '=IF(ABS({F})<={fmax},"OK","TOO HIGH")', "-", ""),
     ("hold", "Operator holding mower back?", '=IF({F}<0,"YES","no")', "-", ""),
@@ -103,4 +104,6 @@ for col, w in zip("ABCD", (44, 14, 12, 28)):
 out = sys.argv[1] if len(sys.argv) > 1 else "lawn_mower_forces.xlsx"
 wb.save(out)
 print("saved", out)
+
+
 
