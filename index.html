@@ -59,7 +59,7 @@
   <section>
     <h2>Inputs</h2>
     <div id="inputs"></div>
-  <div class="field rec"><label>Recommended Fh for 1 m/s walking speed</label><div class="recv" id="recfh">—</div></div>
+  <div class="field rec"><label>Fh,rec = Recommended Fh for 1 m/s walking speed</label><div class="recv" id="recfh">—</div></div>
   </section>
 </div>
 <div class="diagrams">
@@ -142,12 +142,12 @@ function compute(i) {
 
 /* ---------- UI ---------- */
 const DEFS = [
-  { id: 'mass',   label: 'Mower mass (kg)',                 min: 10, max: 100, step: 0.5, v: 40 },
-  { id: 'crr',    label: 'Rolling resistance Crr (0.05 short grass … 0.10 tall grass)', min: 0.05, max: 0.10, step: 0.005, v: 0.10 },
-  { id: 'theta',  label: 'Hill angle θ (° , + uphill)',     min: -30, max: 30, step: 0.5, v: 10 },
-  { id: 'alpha',  label: 'Handle angle α (° above surface)', min: 10, max: 80, step: 1, v: 40 },
-  { id: 'mode',   label: 'Push / pull',                     options: ['push', 'pull'], v: 'push' },
-  { id: 'fh',     label: 'Handle comp. horizontal Fh (N, ground frame, + = travel dir.)', min: -300, max: 400, step: 1, v: 160 },
+  { id: 'mass',   label: 'm = Mower mass (kg)',                 min: 10, max: 100, step: 0.5, v: 40 },
+  { id: 'crr',    label: 'Crr = Rolling resistance (0.05 short … 0.10 tall grass)', min: 0.05, max: 0.10, step: 0.005, v: 0.10 },
+  { id: 'theta',  label: 'θ = Hill angle (°, + uphill)',     min: -30, max: 30, step: 0.5, v: 10 },
+  { id: 'alpha',  label: 'α = Handle angle (° above surface)', min: 10, max: 80, step: 1, v: 40 },
+  { id: 'mode',   label: 's = Push / pull',                     options: ['push', 'pull'], v: 'push' },
+  { id: 'fh',     label: 'Fh = Handle comp. horizontal (N)', min: -300, max: 400, step: 1, v: 160 },
 ];
 const inputsEl = document.getElementById('inputs');
 const vals = {};

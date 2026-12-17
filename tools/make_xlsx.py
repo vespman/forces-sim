@@ -7,12 +7,12 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 # (key, label, value, unit, note)
 INPUTS = [
-    ("mass", "Mower mass m", 40, "kg", "Input"),
-    ("crr", "Rolling resistance Crr (0.05 short grass - 0.10 tall grass)", 0.10, "-", "Input (0.05-0.10)"),
-    ("theta", "Hill angle θ (+ uphill, - downhill)", 10, "deg", "Input"),
-    ("alpha", "Handle angle α above surface", 40, "deg", "Input"),
-    ("mode", "Push or pull (type push / pull)", "push", "-", "Input (dropdown)"),
-    ("fh", "Handle comp. horizontal Fh (ground frame, + travel dir.)", 160, "N", "Input"),
+    ("mass", "m = Mower mass", 40, "kg", "Input"),
+    ("crr", "Crr = Rolling resistance (0.05 short - 0.10 tall grass)", 0.10, "-", "Input (0.05-0.10)"),
+    ("theta", "θ = Hill angle (+ uphill, - downhill)", 10, "deg", "Input"),
+    ("alpha", "α = Handle angle above surface", 40, "deg", "Input"),
+    ("mode", "s = Push or pull (type push / pull)", "push", "-", "Input (dropdown)"),
+    ("fh", "Fh = Handle comp. horizontal", 160, "N", "Input"),
     ("g", "Gravity g", 9.81, "m/s²", "Constant"),
     ("d", "Stroke distance d", 1, "m", "Constant (speed estimate)"),
     ("vrec", "Walking speed for recommended Fh", 1, "m/s", "Constant"),
