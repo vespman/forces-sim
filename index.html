@@ -8,8 +8,8 @@
   body { font-family: system-ui, Segoe UI, Arial, sans-serif; margin: 0; background: #f4f6f4; color: #1d2b1d; }
   header { background: #2f6b2f; color: #fff; padding: 12px 20px; }
   header h1 { margin: 0; font-size: 1.3rem; }
-  main { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px; max-width: 1300px; margin: auto; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  main { display: grid; grid-template-columns: 250px minmax(0, 1.2fr) minmax(0, 1.1fr) 230px; gap: 12px; padding: 12px; align-items: start; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
   section { background: #fff; border-radius: 8px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.15); margin-bottom: 16px; }
   h2 { font-size: 1.05rem; margin: 0 0 10px; color: #2f6b2f; }
   .field { display: grid; grid-template-columns: 1fr 90px; gap: 2px 8px; margin-bottom: 10px; align-items: center; }
@@ -43,29 +43,36 @@
 </div>
 <div>
   <section>
-    <h2>Results</h2>
-    <div class="big" id="cards"></div>
-    <div id="warnings"></div>
+    <h2>Free-body diagram (forces only)</h2>
+    <svg id="fbd" viewBox="0 0 400 300"></svg>
   </section>
   <section>
-    <h2>Force diagram (slope frame, static)</h2>
+    <h2>Detailed force diagram (slope frame)</h2>
     <svg id="diagram" viewBox="0 0 760 420"></svg>
     <div class="legend" id="legend"></div>
   </section>
+</div>
+<div>
   <section>
     <h2>Step-by-step calculations</h2>
     <table id="calc"><thead><tr><th>Quantity</th><th>Formula</th><th style="text-align:right">Value</th><th>Unit</th></tr></thead><tbody></tbody></table>
   </section>
   <section>
     <h2>Assumptions</h2>
-    <ul style="font-size:.88rem;margin:0;padding-left:18px">
-      <li>+x is the direction of travel along the slope. Hill angle &theta; is positive when travelling uphill, negative downhill.</li>
-      <li>Constant speed (equilibrium); rolling resistance F<sub>r</sub> = C<sub>rr</sub>&middot;N; air drag and blade load are ignored.</li>
-      <li>Push: the handle is behind the mower and its force presses the mower into the ground (adds to N). Pull: the force lifts the mower (reduces N).</li>
-      <li>A negative handle force means the operator is holding the mower back (steep downhill).</li>
-      <li>Grip height = k &times; human height; handle length L = (grip height &minus; axle height)/sin&alpha;. Walking speed limit = 0.65 &times; height.</li>
-      <li>Speed = min(walking limit, P<sub>human</sub> / (F&middot;cos&alpha;)).</li>
+    <ul style="font-size:.82rem;margin:0;padding-left:18px">
+      <li>+x is the direction of travel along the slope; &theta; &gt; 0 uphill, &lt; 0 downhill.</li>
+      <li>Constant speed (equilibrium); F<sub>r</sub> = C<sub>rr</sub>&middot;N; air drag and blade load ignored.</li>
+      <li>Push: force presses the mower into the ground (adds to N). Pull: force lifts the mower (reduces N).</li>
+      <li>Negative handle force = operator holds the mower back (steep downhill).</li>
+      <li>Grip height = k &times; human height; L = (grip &minus; axle height)/sin&alpha;.</li>
     </ul>
+  </section>
+</div>
+<div>
+  <section>
+    <h2>Results (forces)</h2>
+    <div id="warnings"></div>
+    <table id="cards"></table>
   </section>
 </div>
 </main>
@@ -75,7 +82,6 @@
 // MODEL-START
 const G = 9.81;
 const AXLE_H = 0.10;   // m, wheel axle / handle pivot height
-const WALK_PER_M = 0.65; // m/s of walking speed per metre of human height
 function compute(i) {
   const D = Math.PI / 180;
   const s = i.mode === 'push' ? 1 : -1;
@@ -96,12 +102,6 @@ function compute(i) {
   r.balance = r.Fx - r.Wpar - r.Fr;       // should be 0
   r.Fwx = r.Fx * Math.cos(th) + r.Fn * Math.sin(th);   // world horizontal
   r.Fwy = r.Fx * Math.sin(th) - r.Fn * Math.cos(th);   // world vertical (+ up)
-  r.vwalk = WALK_PER_M * i.height;
-  r.v = r.Fx > 0 ? Math.min(r.vwalk, i.power / r.Fx) : r.vwalk;
-  r.Phuman = Math.max(r.Fx, 0) * r.v;
-  r.Pmech = (r.Wpar + r.Fr) * r.v;
-  r.Fnet = i.fapp * Math.cos(al) - r.Wpar - i.crr * Math.max(r.Wperp + s * i.fapp * Math.sin(al), 0);
-  r.acc = r.Fnet / i.mass;
   r.Fmax_ok = Math.abs(r.F) <= i.fmax ? 1 : 0;
   return r;
 }
@@ -116,9 +116,7 @@ const DEFS = [
   { id: 'height', label: 'Human height (m)',                min: 1.4, max: 2.1, step: 0.01, v: 1.75 },
   { id: 'k',      label: 'Grip height ratio k (of height)', min: 0.4, max: 0.7, step: 0.01, v: 0.55 },
   { id: 'mode',   label: 'Push / pull',                     options: ['push', 'pull'], v: 'push' },
-  { id: 'power',  label: 'Sustained human push power (W)',  min: 20, max: 300, step: 5, v: 100 },
   { id: 'fmax',   label: 'Max comfortable handle force (N)', min: 30, max: 400, step: 5, v: 150 },
-  { id: 'fapp',   label: 'Applied handle force for net-force check (N)', min: -200, max: 400, step: 1, v: 100 },
 ];
 const inputsEl = document.getElementById('inputs');
 const vals = {};
@@ -158,14 +156,17 @@ function update() {
   document.getElementById('warnings').innerHTML = warn.map(w => `<div class="warn">${w}</div>`).join('');
 
   document.getElementById('cards').innerHTML = [
-    [f(r.F, 1) + ' N', 'Required handle force'],
-    [f(r.Fx, 1) + ' N', 'Force along slope'],
-    [f(r.N, 1) + ' N', 'Normal force'],
-    [f(r.Fr, 1) + ' N', 'Rolling resistance'],
-    [f(r.v, 2) + ' m/s', 'Est. mowing speed'],
-    [f(r.v * 2.23694, 2) + ' mph', 'Est. mowing speed'],
-    [f(r.Phuman, 0) + ' W', 'Human power'],
-  ].map(c => `<div class="card"><b>${c[0]}</b><span>${c[1]}</span></div>`).join('');
+    ['Weight W', r.W],
+    ['Gravity along slope W∥', r.Wpar],
+    ['Gravity normal W⊥', r.Wperp],
+    ['Required handle force F', r.F],
+    ['Handle along slope Fx', r.Fx],
+    ['Handle normal Fn (into slope)', r.Fn],
+    ['Handle horizontal (ground)', r.Fwx],
+    ['Handle vertical (ground)', r.Fwy],
+    ['Normal force N', r.N],
+    ['Rolling resistance Fr', r.Fr],
+  ].map(c => `<tr><td>${c[0]}</td><td class="num">${f(c[1], 1)} N</td></tr>`).join('');
 
   const rows = [
     ['Inputs & geometry'],
@@ -186,15 +187,6 @@ function update() {
     ['Normal force N', 'W⊥ + Fn', r.N, 'N'],
     ['Rolling resistance Fr', 'Crr · N', r.Fr, 'N'],
     ['Check: Fx − W∥ − Fr', 'should be 0', r.balance, 'N'],
-    ['Speed & power'],
-    ['Walking-speed limit', '0.65 · H', r.vwalk, 'm/s'],
-    ['Mowing speed v', 'Fx>0: min(limit, P / Fx);  else limit', r.v, 'm/s'],
-    ['Mowing speed', 'v × 2.23694', r.v * 2.23694, 'mph'],
-    ['Human power', 'max(Fx,0)·v', r.Phuman, 'W'],
-    ['Useful mechanical power', '(W∥ + Fr)·v', r.Pmech, 'W'],
-    ['Net-force check with applied force'],
-    ['Net force along slope', `Fapp·cosα − W∥ − Crr·max(W⊥ + s·Fapp·sinα, 0)  (Fapp = ${i.fapp} N)`, r.Fnet, 'N'],
-    ['Acceleration', 'Fnet / m', r.acc, 'm/s²'],
   ];
   document.querySelector('#calc tbody').innerHTML = rows.map(x => x.length === 1
     ? `<tr class="grp"><td colspan="4">${x[0]}</td></tr>`
@@ -207,7 +199,8 @@ function drawDiagram(r, i) {
   const svg = document.getElementById('diagram');
   const cx = 380, cy = 250;
   const px = Math.max(Math.abs(r.W), 1);
-  const sc = 150 / Math.max(px, Math.abs(r.N), Math.abs(r.F), 1);
+  const sc0 = 150 / Math.max(px, Math.abs(r.N), Math.abs(r.F), 1);
+  let sc = sc0;
   const arrow = (x, y, color, label, dash, ox = 0, oy = 0) => {
     const x0 = ox, y0 = oy, x1 = ox + x * sc, y1 = oy + y * sc;
     const len = Math.hypot(x1 - x0, y1 - y0);
@@ -244,6 +237,18 @@ function drawDiagram(r, i) {
   document.getElementById('legend').innerHTML = [
     ['#222', 'Weight'], ['#888', 'W∥, W⊥'], ['#1a7', 'Normal N'], ['#d60', 'Rolling resistance'], ['#17c', 'Handle force F'], ['#7ad', 'Fx, Fn components'],
   ].map(l => `<span><i style="background:${l[0]}"></i>${l[1]}</span>`).join('');
+
+  // simple free-body diagram: force arrows only
+  sc = 100 / Math.max(Math.abs(r.W), Math.abs(r.N), Math.abs(r.F), 1);
+  let b = `<line x1="-200" y1="0" x2="200" y2="0" stroke="#bbb" stroke-width="2"/><circle r="5" fill="#222"/>`;
+  b += arrow(-r.Wpar, r.Wperp, '#222', `W = ${f(r.W, 0)} N`);
+  b += arrow(0, -r.N, '#1a7', `N = ${f(r.N, 0)} N`);
+  b += arrow(-r.Fr, 0, '#d60', `Fr = ${f(r.Fr, 0)} N`);
+  b += arrow(r.Fx, r.Fn, '#17c', `F = ${f(r.F, 0)} N`);
+  document.getElementById('fbd').innerHTML =
+    `<text x="10" y="20" font-size="12" fill="#333">+x = travel direction, θ = ${f(th, 1)}°, ${s === 1 ? 'push' : 'pull'}</text>
+     <g transform="translate(200,150) rotate(${-th})">${b}</g>`;
+  sc = sc0;
 }
 update();
 </script>

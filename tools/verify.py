@@ -14,16 +14,16 @@ html = (root / "index.html").read_text(encoding="utf-8")
 model = re.search(r"// MODEL-START(.*?)// MODEL-END", html, re.S).group(1)
 
 CASES = [
-    dict(mass=40, crr=0.08, theta=10, alpha=40, height=1.75, k=0.55, mode="push", power=100, fmax=150, fapp=100),
-    dict(mass=35, crr=0.1, theta=-20, alpha=35, height=1.65, k=0.55, mode="push", power=120, fmax=150, fapp=30),
-    dict(mass=45, crr=0.06, theta=0, alpha=50, height=1.9, k=0.5, mode="pull", power=80, fmax=150, fapp=60),
-    dict(mass=50, crr=0.12, theta=15, alpha=30, height=1.7, k=0.6, mode="pull", power=150, fmax=150, fapp=120),
+    dict(mass=40, crr=0.08, theta=10, alpha=40, height=1.75, k=0.55, mode="push", fmax=150),
+    dict(mass=35, crr=0.1, theta=-20, alpha=35, height=1.65, k=0.55, mode="push", fmax=150),
+    dict(mass=45, crr=0.06, theta=0, alpha=50, height=1.9, k=0.5, mode="pull", fmax=150),
+    dict(mass=50, crr=0.12, theta=15, alpha=30, height=1.7, k=0.6, mode="pull", fmax=150),
 ]
 js = model + "\nconst cases=" + json.dumps(CASES) + ";console.log(JSON.stringify(cases.map(compute)));"
 page = json.loads(subprocess.check_output(["node", "-e", js], text=True))
 
 KEYS = {"F": "F", "Fx": "Fx", "Fn": "Fn", "Fwx": "Fwx", "Fwy": "Fwy", "N": "N", "Fr": "Fr",
-        "v": "v", "Phuman": "Phuman", "Pmech": "Pmech", "Fnet": "Fnet", "acc": "acc", "L": "L"}
+        "W": "W", "Wpar": "Wpar", "Wperp": "Wperp", "balance": "balance", "L": "L"}
 xlsx = root / "lawn_mower_forces.xlsx"
 labels = {}
 wb0 = load_workbook(xlsx)
@@ -58,6 +58,7 @@ for n, (case, expect) in enumerate(zip(CASES, page)):
         worst = max(worst, diff)
         if diff > 1e-6:
             print("MISMATCH case", n, key, got, expect[pk])
-    print(f"case {n}: F={expect['F']:.3f} N={expect['N']:.3f} v={expect['v']:.3f} OK")
+    print(f"case {n}: F={expect['F']:.3f} N={expect['N']:.3f} OK")
 print("max abs diff", worst)
 sys.exit(1 if worst > 1e-6 else 0)
+

@@ -14,12 +14,9 @@ INPUTS = [
     ("height", "Human height H", 1.75, "m", "Input"),
     ("k", "Grip height ratio k", 0.55, "-", "Input"),
     ("mode", "Push or pull (type push / pull)", "push", "-", "Input (dropdown)"),
-    ("power", "Sustained human push power", 100, "W", "Input"),
     ("fmax", "Max comfortable handle force", 150, "N", "Input"),
-    ("fapp", "Applied handle force (net-force check)", 100, "N", "Input"),
     ("g", "Gravity g", 9.81, "m/s²", "Constant"),
     ("axle", "Axle / handle pivot height", 0.10, "m", "Constant"),
-    ("walk", "Walking speed per metre of height", 0.65, "m/s per m", "Constant"),
 ]
 # ("--", header) or (key, label, formula template, unit, note); {key} -> cell ref
 CALCS = [
@@ -42,16 +39,17 @@ CALCS = [
     ("N", "Normal force N", "={Wperp}+{Fn}", "N", "W⊥+Fn"),
     ("Fr", "Rolling resistance Fr", "={crr}*{N}", "N", "Crr·N"),
     ("balance", "Check: Fx - W∥ - Fr (should be 0)", "={Fx}-{Wpar}-{Fr}", "N", ""),
-    ("--", "Speed & power"),
-    ("vwalk", "Walking-speed limit", "={walk}*{height}", "m/s", "0.65·H"),
-    ("v", "Mowing speed v", "=IF({Fx}>0,MIN({vwalk},{power}/{Fx}),{vwalk})", "m/s", "min(limit, P/Fx)"),
-    ("mph", "Mowing speed", "={v}*2.23694", "mph", ""),
-    ("Phuman", "Human power", "=MAX({Fx},0)*{v}", "W", "max(Fx,0)·v"),
-    ("Pmech", "Useful mechanical power", "=({Wpar}+{Fr})*{v}", "W", "(W∥+Fr)·v"),
-    ("--", "Net-force check with applied force"),
-    ("Fnet", "Net force along slope",
-     "={fapp}*COS(RADIANS({alpha}))-{Wpar}-{crr}*MAX({Wperp}+{s}*{fapp}*SIN(RADIANS({alpha})),0)", "N", ""),
-    ("acc", "Acceleration", "={Fnet}/{mass}", "m/s²", "Fnet/m"),
+    ("--", "Results (forces only)"),
+    ("rW", "Weight W", "={W}", "N", ""),
+    ("rWpar", "Gravity along slope W∥", "={Wpar}", "N", ""),
+    ("rWperp", "Gravity normal W⊥", "={Wperp}", "N", ""),
+    ("rF", "Required handle force F", "={F}", "N", ""),
+    ("rFx", "Handle along slope Fx", "={Fx}", "N", ""),
+    ("rFn", "Handle normal Fn (into slope)", "={Fn}", "N", ""),
+    ("rFwx", "Handle horizontal (ground)", "={Fwx}", "N", ""),
+    ("rFwy", "Handle vertical (ground)", "={Fwy}", "N", ""),
+    ("rN", "Normal force N", "={N}", "N", ""),
+    ("rFr", "Rolling resistance Fr", "={Fr}", "N", ""),
     ("--", "Flags"),
     ("ok", "Within comfortable force limit?", '=IF(ABS({F})<={fmax},"OK","TOO HIGH")', "-", ""),
     ("hold", "Operator holding mower back?", '=IF({F}<0,"YES","no")', "-", ""),
@@ -105,3 +103,4 @@ for col, w in zip("ABCD", (44, 14, 12, 28)):
 out = sys.argv[1] if len(sys.argv) > 1 else "lawn_mower_forces.xlsx"
 wb.save(out)
 print("saved", out)
+
