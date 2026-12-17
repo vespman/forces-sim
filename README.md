@@ -17,9 +17,12 @@ A Google Sheet could not be created directly, so import the workbook: Drive → 
 - The **applied horizontal handle component Fh** (ground frame, + in the travel direction) is the input and drives everything. The handle force along the handle is **F = Fh / (cosα·cosθ + s·sinα·sinθ)**, with s = +1 push (presses into ground, raises N), −1 pull (lifts, lowers N). Fx = F·cosα along the slope; Fn = s·F·sinα normal; vertical (ground) = Fx·sinθ − Fn·cosθ. Negative Fh = operator holds the mower back.
 - N = W⊥ + Fn; rolling resistance Fr = Crr·N; net force along the slope **Fnet = Fx − W∥ − Fr**.
 - Reference only: the constant-speed (Fnet = 0) handle force is F = (W∥ + Crr·W⊥) / (cosα − s·Crr·sinα), with equilibrium Fh = F·(cosα·cosθ + s·sinα·sinθ).
-- Speed: a = Fnet/m; v = min(vmax, √(2·max(0,a)·d)) with a fixed stroke distance d = 1 m (the speed reached after accelerating over one stroke); 0 when Fnet ≤ 0. vmax (default 1.4 m/s) is an input. A simple heuristic, not a biomechanical model.- The handle is drawn at a fixed nominal length; human height is not modelled. Power is not modelled.
-
+- Rolling resistance Crr is limited to 0.05 (short grass) – 0.10 (tall grass); default 0.10.
+- Speed (signed, closed form): a = Fnet/m; v = sign(a)·√(2·|a|·d) with a fixed stroke distance d = 1 m (the speed reached after accelerating over one stroke). Negative v = mower rolling backward. No clamping; a simple heuristic, not a biomechanical model.
+- Recommended Fh for a 1 m/s walk (shown in Inputs): a = v²/(2d) so Fnet = m·a; F = (W∥ + Crr·W⊥ + m·v²/(2d)) / (cosα − s·Crr·sinα), Fh = F·(cosα·cosθ + s·sinα·sinθ).
+- Results status: if Fnet < 0 the mower rolls backward unless Fh is raised to the equilibrium Fh; if Fnet > 0 Fh is enough to move forward. Also reports whether a released mower (Fh = 0) rolls away (|W∥| > Crr·W⊥) and the Fh that holds it.
+- The handle is drawn at a fixed nominal length; human height is not modelled. Power is not modelled.
 ## Verification
-`python tools/verify.py` – page (Node) and spreadsheet (formulas) agree to <1e-6 on uphill push, downhill push, flat pull and uphill pull cases (e.g. 10°, 40 kg, Crr 0.08, α 40°, Fh 130 N: F ≈ 150 N, N ≈ 483 N).
+`python tools/verify.py` – page (Node) and spreadsheet (formulas) agree to <1e-6 on uphill push, downhill push, flat pull and uphill pull cases (e.g. 10°, 40 kg, Crr 0.10, α 40°, push: equilibrium Fh ≈ 131.8 N, recommended Fh for 1 m/s ≈ 156.5 N).
 
 

@@ -14,16 +14,16 @@ html = (root / "index.html").read_text(encoding="utf-8")
 model = re.search(r"// MODEL-START(.*?)// MODEL-END", html, re.S).group(1)
 
 CASES = [
-    dict(mass=40, crr=0.08, theta=10, alpha=40, mode="push", fh=130, vmax=1.4),
-    dict(mass=35, crr=0.1, theta=-20, alpha=35, mode="push", fh=-20, vmax=1.4),
-    dict(mass=45, crr=0.06, theta=0, alpha=50, mode="pull", fh=60, vmax=1.4),
-    dict(mass=50, crr=0.12, theta=15, alpha=30, mode="pull", fh=150, vmax=1.4),
+    dict(mass=40, crr=0.10, theta=10, alpha=40, mode="push", fh=130),
+    dict(mass=35, crr=0.1, theta=-20, alpha=35, mode="push", fh=-20),
+    dict(mass=45, crr=0.05, theta=0, alpha=50, mode="pull", fh=60),
+    dict(mass=50, crr=0.075, theta=15, alpha=30, mode="pull", fh=150),
 ]
 js = model + "\nconst cases=" + json.dumps(CASES) + ";console.log(JSON.stringify(cases.map(compute)));"
 page = json.loads(subprocess.check_output(["node", "-e", js], text=True))
 
 KEYS = {"F": "F", "Fx": "Fx", "Fn": "Fn", "Fnet": "Fnet", "Freq": "Freq", "Fhreq": "Fhreq", "a": "a", "Fwy": "Fwy", "N": "N", "Fr": "Fr",
-        "W": "W", "Wpar": "Wpar", "Wperp": "Wperp", "v": "v"}
+        "W": "W", "Wpar": "Wpar", "Wperp": "Wperp", "v": "v", "Frec": "Frec", "Fhrec": "Fhrec"}
 xlsx = root / "lawn_mower_forces.xlsx"
 labels = {}
 wb0 = load_workbook(xlsx)

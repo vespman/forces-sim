@@ -40,6 +40,8 @@
   .cap { flex: none; font-size: .75rem; color: #556; margin-top: 2px; }
   .legend span { display: inline-block; margin-right: 14px; font-size: .82rem; }
   .legend i { display: inline-block; width: 18px; height: 4px; margin-right: 4px; vertical-align: middle; }
+.okmsg{background:#e6f4e6;border:1px solid #9c9;border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:.82rem}
+.rec .recv{font-weight:700;font-size:1.05rem;color:#17c}
 </style>
 </head>
 <body>
@@ -49,6 +51,7 @@
   <section>
     <h2>Inputs</h2>
     <div id="inputs"></div>
+  <div class="field rec"><label>Recommended Fh for 1 m/s walking speed</label><div class="recv" id="recfh">—</div></div>
   </section>
 </div>
 <div class="diagrams">
@@ -84,6 +87,7 @@
 <div>
   <section>
     <h2>Results (forces)</h2>
+    <div id="status"></div>
     <div id="warnings"></div>
     <table id="cards"></table>
   </section>
@@ -94,6 +98,7 @@
 /* ---------- MODEL (pure function; mirrored by the spreadsheet) ---------- */
 // MODEL-START
 const G = 9.81;
+const V_REC = 1.0;   // m/s, walking speed used for the recommended Fh
 const STROKE = 1.0;   // m, fixed push-stroke distance used for the speed estimate
 function compute(i) {
   const D = Math.PI / 180;
@@ -119,7 +124,10 @@ function compute(i) {
   r.Fr = i.crr * r.N;
   r.Fnet = r.Fx - r.Wpar - r.Fr;          // net force along slope
   r.a = r.Fnet / i.mass;
-  r.v = Math.min(i.vmax, Math.sqrt(2 * Math.max(0, r.a) * STROKE));
+  r.v = Math.sign(r.a) * Math.sqrt(2 * Math.abs(r.a) * STROKE);   // signed; < 0 = rolling backward
+  // handle force / horizontal Fh that gives v = V_REC (a = v²/2d, Fnet = m·a)
+  r.Frec = (r.Wpar + i.crr * r.Wperp + i.mass * V_REC * V_REC / (2 * STROKE)) / r.denom;
+  r.Fhrec = r.Frec * r.hden;
   return r;
 }
 // MODEL-END
@@ -127,12 +135,11 @@ function compute(i) {
 /* ---------- UI ---------- */
 const DEFS = [
   { id: 'mass',   label: 'Mower mass (kg)',                 min: 10, max: 100, step: 0.5, v: 40 },
-  { id: 'crr',    label: 'Rolling resistance coeff. Crr',   min: 0.01, max: 0.4, step: 0.005, v: 0.08 },
+  { id: 'crr',    label: 'Rolling resistance Crr (0.05 short grass … 0.10 tall grass)', min: 0.05, max: 0.10, step: 0.005, v: 0.10 },
   { id: 'theta',  label: 'Hill angle θ (° , + uphill)',     min: -30, max: 30, step: 0.5, v: 10 },
   { id: 'alpha',  label: 'Handle angle α (° above surface)', min: 10, max: 80, step: 1, v: 40 },
   { id: 'mode',   label: 'Push / pull',                     options: ['push', 'pull'], v: 'push' },
-  { id: 'fh',     label: 'Handle comp. horizontal Fh (N, ground frame, + = travel dir.)', min: -300, max: 400, step: 1, v: 130 },
-  { id: 'vmax',   label: 'Max walking speed (m/s)',          min: 0.5, max: 2.5, step: 0.05, v: 1.4 },
+  { id: 'fh',     label: 'Handle comp. horizontal Fh (N, ground frame, + = travel dir.)', min: -300, max: 400, step: 1, v: 160 },
 ];
 const inputsEl = document.getElementById('inputs');
 const vals = {};
@@ -165,7 +172,15 @@ function update() {
   const warn = [];
   if (Math.abs(r.hden) < 0.02) warn.push('Handle is nearly vertical in the ground frame (cosα·cosθ + s·sinα·sinθ ≈ 0): a horizontal force Fh cannot be applied through it.');
   if (r.N < 0) warn.push('Normal force is negative: a strong pull lifts the wheels off the ground; results are not physical.');
-  if (r.Fnet < 0 && r.v === 0) warn.push('Net force along the slope is ≤ 0: the mower does not accelerate (speed 0).');
+  const hx = f(r.Fhreq, 1);
+  const st = [];
+  if (Math.abs(r.Fnet) < 0.05) st.push(['ok', 'Balanced: constant speed at Fh = ' + f(r.Fh, 1) + ' N.']);
+  else if (r.Fnet < 0) st.push(['bad', 'Mower will roll backward (net ' + f(r.Fnet, 1) + ' N) unless Fh is adjusted to ' + hx + ' N.']);
+  else st.push(['ok', 'Fh is enough to move forward (net +' + f(r.Fnet, 1) + ' N); Fh = ' + hx + ' N would hold constant speed.']);
+  if (Math.abs(r.Wpar) > i.crr * r.Wperp) st.push(['bad', 'If released (Fh = 0) the mower rolls away ' + (r.Wpar > 0 ? 'backward' : 'forward') + ' (downhill); hold it with Fh = ' + hx + ' N.']);
+  else st.push(['ok', 'If released (Fh = 0) the mower stays put (slope below rolling resistance).']);
+  document.getElementById('status').innerHTML = st.map(x => '<div class="' + (x[0] === 'ok' ? 'okmsg' : 'warn') + '">' + x[1] + '</div>').join('');
+  document.getElementById('recfh').textContent = f(r.Fhrec, 1) + ' N';
   document.getElementById('warnings').innerHTML = warn.map(w => `<div class="warn">${w}</div>`).join('');
 
   document.getElementById('cards').innerHTML = [
@@ -206,9 +221,13 @@ function update() {
     ['Denominator', 'cosα − s·Crr·sinα', r.denom, ''],
     ['Equilibrium handle force F', '(W∥ + Crr·W⊥) / denominator', r.Freq, 'N'],
     ['Equilibrium horizontal Fh', 'F·(cosα·cosθ + s·sinα·sinθ)', r.Fhreq, 'N'],
+    ['Recommended Fh for ' + V_REC + ' m/s'],
+    ['Required net force', 'm·v²/(2d)', i.mass * V_REC * V_REC / (2 * STROKE), 'N'],
+    ['Handle force F', '(W∥ + Crr·W⊥ + m·v²/(2d)) / denominator', r.Frec, 'N'],
+    ['Recommended horizontal Fh', 'F·(cosα·cosθ + s·sinα·sinθ)', r.Fhrec, 'N'],
     ['Speed'],
     ['Acceleration a', 'Fnet / m', r.a, 'm/s²'],
-    ['Mowing speed v', 'min(vmax, √(2·max(0,a)·d)),  d = ' + STROKE + ' m stroke', r.v, 'm/s'],
+    ['Mowing speed v', 'sign(a)·√(2·|a|·d),  d = ' + STROKE + ' m stroke (− = rolling backward)', r.v, 'm/s'],
     ['Mowing speed', 'v × 2.23694', r.v * 2.23694, 'mph'],
   ];
   document.querySelector('#calc tbody').innerHTML = rows.map(x => x.length === 1
@@ -404,6 +423,7 @@ update();
 </script>
 </body>
 </html>
+
 
 
 

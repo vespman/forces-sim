@@ -8,14 +8,14 @@ from openpyxl.worksheet.datavalidation import DataValidation
 # (key, label, value, unit, note)
 INPUTS = [
     ("mass", "Mower mass m", 40, "kg", "Input"),
-    ("crr", "Rolling resistance coeff. Crr", 0.08, "-", "Input (grass 0.05-0.15)"),
+    ("crr", "Rolling resistance Crr (0.05 short grass - 0.10 tall grass)", 0.10, "-", "Input (0.05-0.10)"),
     ("theta", "Hill angle θ (+ uphill, - downhill)", 10, "deg", "Input"),
     ("alpha", "Handle angle α above surface", 40, "deg", "Input"),
     ("mode", "Push or pull (type push / pull)", "push", "-", "Input (dropdown)"),
-    ("vmax", "Max walking speed", 1.4, "m/s", "Input"),
-    ("fh", "Handle comp. horizontal Fh (ground frame, + travel dir.)", 130, "N", "Input"),
+    ("fh", "Handle comp. horizontal Fh (ground frame, + travel dir.)", 160, "N", "Input"),
     ("g", "Gravity g", 9.81, "m/s²", "Constant"),
     ("d", "Stroke distance d", 1, "m", "Constant (speed estimate)"),
+    ("vrec", "Walking speed for recommended Fh", 1, "m/s", "Constant"),
 ]
 # ("--", header) or (key, label, formula template, unit, note); {key} -> cell ref
 CALCS = [
@@ -39,9 +39,12 @@ CALCS = [
     ("denom", "Denominator", "=COS(RADIANS({alpha}))-{s}*{crr}*SIN(RADIANS({alpha}))", "-", "cosα - s·Crr·sinα"),
     ("Freq", "Equilibrium handle force F", "=({Wpar}+{crr}*{Wperp})/{denom}", "N", "(W∥+Crr·W⊥)/denom"),
     ("Fhreq", "Equilibrium horizontal Fh", "={Freq}*{hden}", "N", "F·factor"),
+    ("--", "Recommended Fh for walking speed vrec"),
+    ("Frec", "Handle force F for vrec", "=({Wpar}+{crr}*{Wperp}+{mass}*{vrec}^2/(2*{d}))/{denom}", "N", "(W∥+Crr·W⊥+m·v²/2d)/denom"),
+    ("Fhrec", "Recommended horizontal Fh", "={Frec}*{hden}", "N", "F·factor"),
     ("--", "Speed"),
     ("a", "Acceleration a", "={Fnet}/{mass}", "m/s²", "Fnet/m"),
-    ("v", "Mowing speed v", "=MIN({vmax},SQRT(2*MAX(0,{a})*{d}))", "m/s", "min(vmax, sqrt(2·max(0,a)·d))"),
+    ("v", "Mowing speed v", "=SIGN({a})*SQRT(2*ABS({a})*{d})", "m/s", "sign(a)·sqrt(2·|a|·d); negative = rolling backward"),
     ("mph", "Mowing speed", "={v}*2.23694", "mph", ""),
     ("--", "Results (forces, then speed)"),
     ("rW", "Weight W", "={W}", "N", ""),
@@ -57,9 +60,12 @@ CALCS = [
     ("rFnet", "Net force along slope Fnet", "={Fnet}", "N", ""),
     ("rFreq", "Equilibrium handle force F (ref.)", "={Freq}", "N", ""),
     ("rFhreq", "Equilibrium horizontal Fh (ref.)", "={Fhreq}", "N", ""),
-    ("rv", "Mowing speed", "={v}", "m/s", ""),
+    ("rFhrec", "Recommended Fh for 1 m/s", "={Fhrec}", "N", ""),
+    ("rv", "Mowing speed (- = rolling backward)", "={v}", "m/s", ""),
     ("rmph", "Mowing speed", "={mph}", "mph", ""),
-    ("--", "Flags"),
+    ("--", "Status"),
+    ("status1", "Net force status", '=IF(ABS({Fnet})<0.05,"Balanced: constant speed",IF({Fnet}<0,"Mower will roll backward unless Fh is adjusted to "&TEXT({Fhreq},"0.0")&" N","Fh is enough to move forward; Fh = "&TEXT({Fhreq},"0.0")&" N holds constant speed"))', "-", ""),
+    ("status2", "If released (Fh = 0)", '=IF(ABS({Wpar})>{crr}*{Wperp},"Rolls away "&IF({Wpar}>0,"backward","forward")&" (downhill); hold with Fh = "&TEXT({Fhreq},"0.0")&" N","Stays put")', "-", ""),
     ("hold", "Operator holding mower back?", '=IF({F}<0,"YES","no")', "-", ""),
 ]
 
@@ -111,6 +117,7 @@ for col, w in zip("ABCD", (44, 14, 12, 28)):
 out = sys.argv[1] if len(sys.argv) > 1 else "lawn_mower_forces.xlsx"
 wb.save(out)
 print("saved", out)
+
 
 
 
