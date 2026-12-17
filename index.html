@@ -18,7 +18,12 @@
     html, body { height: auto; } body { display: block; overflow: auto; height: auto; }
     main { display: block; } main > div { overflow: visible; }
     main > div.diagrams section { display: block; } main > div.diagrams svg { height: auto; min-height: 200px; aspect-ratio: 4 / 3; }
+  }  @media (min-width: 700px) and (max-width: 1100px), (min-width: 700px) and (max-height: 520px) {
+    main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+    main > div.diagrams { grid-column: 1; grid-row: 1 / span 3; }
+    main > div:not(.diagrams) { grid-column: 2; }
   }
+
   section { background: #fff; border-radius: 8px; padding: 8px 12px; box-shadow: 0 1px 3px rgba(0,0,0,.15); margin-bottom: 8px; }
   h2 { font-size: .95rem; margin: 0 0 6px; color: #2f6b2f; }
   .field { display: grid; grid-template-columns: 1fr 90px; gap: 2px 8px; margin-bottom: 6px; align-items: center; }
