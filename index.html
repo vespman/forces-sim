@@ -7,18 +7,25 @@
 <style>
   html, body { height: 100%; }
   body { font-family: system-ui, Segoe UI, Arial, sans-serif; margin: 0; background: #f4f6f4; color: #1d2b1d; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
-  header { background: #2f6b2f; color: #fff; padding: 6px 16px; flex: none; }
+  header { background: #2f6b2f; color: #fff; padding: 6px 16px; flex: none; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  #compToggle { font: inherit; font-size: .85rem; padding: 3px 12px; border-radius: 14px; border: 1px solid #fff; background: transparent; color: #fff; cursor: pointer; }
+  #compToggle[aria-pressed="true"] { background: #fff; color: #2f6b2f; font-weight: 700; }
   header h1 { margin: 0; font-size: 1.1rem; }
   main { display: grid; grid-template-columns: 250px minmax(0, 1.2fr) minmax(0, 1.1fr) 230px; gap: 12px; padding: 8px; flex: 1; min-height: 0; }
   main > div { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; }
-  main > div.diagrams { overflow: hidden; }
-  main > div.diagrams section { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-  main > div.diagrams svg { flex: 1 1 0; min-height: 0; width: 100%; height: 100%; }
+  main > div.diagrams { overflow-y: auto; }
+  main > div.diagrams section { flex: 1 1 0; min-height: auto; display: flex; flex-direction: column; }
+  main > div.diagrams svg { flex: 1 1 0; min-height: 200px; width: 100%; height: 100%; }
   @media (max-width: 1100px), (max-height: 520px) {
     html, body { height: auto; } body { display: block; overflow: auto; height: auto; }
     main { display: block; } main > div { overflow: visible; }
-    main > div.diagrams section { display: block; } main > div.diagrams svg { height: auto; aspect-ratio: 4 / 3; }
+    main > div.diagrams section { display: block; } main > div.diagrams svg { height: auto; min-height: 200px; aspect-ratio: 4 / 3; }
+  }  @media (min-width: 700px) and (max-width: 1100px), (min-width: 700px) and (max-height: 520px) {
+    main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+    main > div.diagrams { grid-column: 1; grid-row: 1 / span 3; }
+    main > div:not(.diagrams) { grid-column: 2; }
   }
+
   section { background: #fff; border-radius: 8px; padding: 8px 12px; box-shadow: 0 1px 3px rgba(0,0,0,.15); margin-bottom: 8px; }
   h2 { font-size: .95rem; margin: 0 0 6px; color: #2f6b2f; }
   .field { display: grid; grid-template-columns: 1fr 90px; gap: 2px 8px; margin-bottom: 6px; align-items: center; }
@@ -45,13 +52,14 @@
 </style>
 </head>
 <body>
-<header><h1>Lawn Mower Hill Forces Simulator</h1></header>
+<header><h1>Lawn Mower Hill Forces Simulator</h1>
+  <button id="compToggle" type="button" aria-pressed="true" title="Show/hide the x/y components of each force on the diagram">Components: ON</button></header>
 <main>
 <div>
   <section>
     <h2>Inputs</h2>
     <div id="inputs"></div>
-  <div class="field rec"><label>Recommended Fh for 1 m/s walking speed</label><div class="recv" id="recfh">—</div></div>
+  <div class="field rec"><label>Fh,rec = Recommended Fh for 1 m/s walking speed</label><div class="recv" id="recfh">—</div></div>
   </section>
 </div>
 <div class="diagrams">
@@ -134,12 +142,12 @@ function compute(i) {
 
 /* ---------- UI ---------- */
 const DEFS = [
-  { id: 'mass',   label: 'Mower mass (kg)',                 min: 10, max: 100, step: 0.5, v: 40 },
-  { id: 'crr',    label: 'Rolling resistance Crr (0.05 short grass … 0.10 tall grass)', min: 0.05, max: 0.10, step: 0.005, v: 0.10 },
-  { id: 'theta',  label: 'Hill angle θ (° , + uphill)',     min: -30, max: 30, step: 0.5, v: 10 },
-  { id: 'alpha',  label: 'Handle angle α (° above surface)', min: 10, max: 80, step: 1, v: 40 },
-  { id: 'mode',   label: 'Push / pull',                     options: ['push', 'pull'], v: 'push' },
-  { id: 'fh',     label: 'Handle comp. horizontal Fh (N, ground frame, + = travel dir.)', min: -300, max: 400, step: 1, v: 160 },
+  { id: 'mass',   label: 'm = Mower mass (kg)',                 min: 10, max: 100, step: 0.5, v: 40 },
+  { id: 'crr',    label: 'Crr = Rolling resistance (0.05 short … 0.10 tall grass)', min: 0.05, max: 0.10, step: 0.005, v: 0.10 },
+  { id: 'theta',  label: 'θ = Hill angle (°, + uphill)',     min: -30, max: 30, step: 0.5, v: 10 },
+  { id: 'alpha',  label: 'α = Handle angle (° above surface)', min: 10, max: 80, step: 1, v: 40 },
+  { id: 'mode',   label: 's = Push / pull',                     options: ['push', 'pull'], v: 'push' },
+  { id: 'fh',     label: 'Fh = Handle comp. horizontal (N)', min: -300, max: 400, step: 1, v: 160 },
 ];
 const inputsEl = document.getElementById('inputs');
 const vals = {};
@@ -385,24 +393,24 @@ function drawDiagram(r, i) {
   const th = i.theta * Math.PI / 180;
   const fhv = [r.Fh * Math.cos(th), r.Fh * Math.sin(th)];
   const detailed = [
-    { v: [-r.Wpar, 0], o: [0, oy], color: '#777', label: 'W∥', dash: true },
-    { v: [0, r.Wperp], o: [0, oy], color: '#777', label: 'W⊥', dash: true },
+    { v: [-r.Wpar, 0], o: [0, oy], color: '#777', label: 'W∥', dash: true, comp: true },
+    { v: [0, r.Wperp], o: [0, oy], color: '#777', label: 'W⊥', dash: true, comp: true },
     { v: [-r.Wpar, r.Wperp], o: [0, oy], color: '#222', label: 'W = mg' },
     { v: [0, -r.N], o: [0, oy], color: '#1a7', label: 'N' },
     { v: [-r.Fr, 0], o: [0, -4], color: '#d60', label: 'Fr' },
     { v: [r.Fx, r.Fn], o: [0, oy], color: '#17c', label: 'F' },
-    { v: [r.Fx, 0], o: [0, oy], color: '#59c', label: 'Fx', dash: true },
-    { v: [0, r.Fn], o: [0, oy], color: '#59c', label: 'Fn', dash: true },
+    { v: [r.Fx, 0], o: [0, oy], color: '#59c', label: 'Fx', dash: true, comp: true },
+    { v: [0, r.Fn], o: [0, oy], color: '#59c', label: 'Fn', dash: true, comp: true },
     { v: fhv, o: [0, oy], color: '#c4a', label: 'Fh', dash: true },
   ];
   const d1 = renderDiagram(document.getElementById('diagram'),
-    { theta: i.theta, scale, font: 13, arrows: detailed, shapes: true, alpha: i.alpha, push: s === 1, handleLen: 110 }, 760 / 420);
+    { theta: i.theta, scale, font: 13, arrows: detailed.filter(a => showComp || !a.comp), shapes: true, alpha: i.alpha, push: s === 1, handleLen: 110 }, 760 / 420);
   document.getElementById('capDet').textContent =
     `θ = ${f(i.theta, 1)}°, α = ${f(i.alpha, 0)}°, ${s === 1 ? 'push' : 'pull'}; travel direction is +x along the slope` +
     (d1.omitted.length ? `; ~zero: ${d1.omitted.join(', ')}` : '');
   document.getElementById('legend').innerHTML = [
     ['#222', 'Weight'], ['#777', 'W∥, W⊥'], ['#1a7', 'Normal N'], ['#d60', 'Rolling resistance'], ['#17c', 'Handle force F'], ['#59c', 'Fx, Fn components'], ['#c4a', 'Applied horizontal Fh'],
-  ].map(l => `<span><i style="background:${l[0]}"></i>${l[1]}</span>`).join('');
+  ].filter(l => showComp || (l[1] !== 'W∥, W⊥' && l[1] !== 'Fx, Fn components')).map(l => `<span><i style="background:${l[0]}"></i>${l[1]}</span>`).join('');
 
   const fbd = [
     { v: [-r.Wpar, r.Wperp], o: [0, 0], color: '#222', label: `W = ${f(r.W, 0)} N`, name: 'W' },
@@ -418,6 +426,13 @@ function drawDiagram(r, i) {
     `+x = travel direction, θ = ${f(i.theta, 1)}°, ${s === 1 ? 'push' : 'pull'}` +
     (d2.omitted.length ? `; ~zero: ${d2.omitted.join(', ')}` : '');
 }
+let showComp = true;
+document.getElementById('compToggle').addEventListener('click', e => {
+  showComp = !showComp;
+  e.currentTarget.setAttribute('aria-pressed', showComp);
+  e.currentTarget.textContent = 'Components: ' + (showComp ? 'ON' : 'OFF');
+  update();
+});
 window.addEventListener('resize', () => update());
 update();
 </script>
