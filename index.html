@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lawn Mower Hill Forces Simulator</title>
+<style>
+  body { font-family: system-ui, Segoe UI, Arial, sans-serif; margin: 0; background: #f4f6f4; color: #1d2b1d; }
+  header { background: #2f6b2f; color: #fff; padding: 12px 20px; }
+  header h1 { margin: 0; font-size: 1.3rem; }
+  main { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px; max-width: 1300px; margin: auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background: #fff; border-radius: 8px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.15); margin-bottom: 16px; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; color: #2f6b2f; }
+  .field { display: grid; grid-template-columns: 1fr 90px; gap: 2px 8px; margin-bottom: 10px; align-items: center; }
+  .field label { font-size: .88rem; }
+  .field input[type=range] { grid-column: 1 / 3; width: 100%; }
+  .field input[type=number], select { width: 100%; box-sizing: border-box; padding: 3px; }
+  table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+  th, td { border-bottom: 1px solid #e0e6e0; padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: #eef3ee; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+  td.f { color: #556; font-family: Consolas, monospace; font-size: .82rem; }
+  tr.grp td { background: #dfead9; font-weight: 700; }
+  .warn { background: #fff3cd; border-left: 4px solid #e0a800; padding: 6px 10px; margin: 6px 0; font-size: .88rem; }
+  .big { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .card { background: #eef3ee; border-radius: 6px; padding: 8px; text-align: center; }
+  .card b { display: block; font-size: 1.35rem; }
+  .card span { font-size: .78rem; color: #455; }
+  svg { width: 100%; height: auto; background: #f8fbff; border: 1px solid #d5dde5; border-radius: 6px; }
+  .legend span { display: inline-block; margin-right: 14px; font-size: .82rem; }
+  .legend i { display: inline-block; width: 18px; height: 4px; margin-right: 4px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<header><h1>Lawn Mower Hill Forces Simulator</h1></header>
+<main>
+<div>
+  <section>
+    <h2>Inputs</h2>
+    <div id="inputs"></div>
+  </section>
+</div>
+<div>
+  <section>
+    <h2>Results</h2>
+    <div class="big" id="cards"></div>
+    <div id="warnings"></div>
+  </section>
+  <section>
+    <h2>Force diagram (slope frame, static)</h2>
+    <svg id="diagram" viewBox="0 0 760 420"></svg>
+    <div class="legend" id="legend"></div>
+  </section>
+  <section>
+    <h2>Step-by-step calculations</h2>
+    <table id="calc"><thead><tr><th>Quantity</th><th>Formula</th><th style="text-align:right">Value</th><th>Unit</th></tr></thead><tbody></tbody></table>
+  </section>
+  <section>
+    <h2>Assumptions</h2>
+    <ul style="font-size:.88rem;margin:0;padding-left:18px">
+      <li>+x is the direction of travel along the slope. Hill angle &theta; is positive when travelling uphill, negative downhill.</li>
+      <li>Constant speed (equilibrium); rolling resistance F<sub>r</sub> = C<sub>rr</sub>&middot;N; air drag and blade load are ignored.</li>
+      <li>Push: the handle is behind the mower and its force presses the mower into the ground (adds to N). Pull: the force lifts the mower (reduces N).</li>
+      <li>A negative handle force means the operator is holding the mower back (steep downhill).</li>
+      <li>Grip height = k &times; human height; handle length L = (grip height &minus; axle height)/sin&alpha;. Walking speed limit = 0.65 &times; height.</li>
+      <li>Speed = min(walking limit, P<sub>human</sub> / (F&middot;cos&alpha;)).</li>
+    </ul>
+  </section>
+</div>
+</main>
+
+<script>
+/* ---------- MODEL (pure function; mirrored by the spreadsheet) ---------- */
+// MODEL-START
+const G = 9.81;
+const AXLE_H = 0.10;   // m, wheel axle / handle pivot height
+const WALK_PER_M = 0.65; // m/s of walking speed per metre of human height
+function compute(i) {
+  const D = Math.PI / 180;
+  const s = i.mode === 'push' ? 1 : -1;
+  const th = i.theta * D, al = i.alpha * D;
+  const r = {};
+  r.s = s;
+  r.W = i.mass * G;
+  r.Wpar = r.W * Math.sin(th);
+  r.Wperp = r.W * Math.cos(th);
+  r.grip = i.k * i.height;
+  r.L = (r.grip - AXLE_H) / Math.sin(al);
+  r.denom = Math.cos(al) - s * i.crr * Math.sin(al);
+  r.F = (r.Wpar + i.crr * r.Wperp) / r.denom;
+  r.Fx = r.F * Math.cos(al);
+  r.Fn = s * r.F * Math.sin(al);          // + = pressing into slope
+  r.N = r.Wperp + r.Fn;
+  r.Fr = i.crr * r.N;
+  r.balance = r.Fx - r.Wpar - r.Fr;       // should be 0
+  r.Fwx = r.Fx * Math.cos(th) + r.Fn * Math.sin(th);   // world horizontal
+  r.Fwy = r.Fx * Math.sin(th) - r.Fn * Math.cos(th);   // world vertical (+ up)
+  r.vwalk = WALK_PER_M * i.height;
+  r.v = r.Fx > 0 ? Math.min(r.vwalk, i.power / r.Fx) : r.vwalk;
+  r.Phuman = Math.max(r.Fx, 0) * r.v;
+  r.Pmech = (r.Wpar + r.Fr) * r.v;
+  r.Fnet = i.fapp * Math.cos(al) - r.Wpar - i.crr * Math.max(r.Wperp + s * i.fapp * Math.sin(al), 0);
+  r.acc = r.Fnet / i.mass;
+  r.Fmax_ok = Math.abs(r.F) <= i.fmax ? 1 : 0;
+  return r;
+}
+// MODEL-END
+
+/* ---------- UI ---------- */
+const DEFS = [
+  { id: 'mass',   label: 'Mower mass (kg)',                 min: 10, max: 100, step: 0.5, v: 40 },
+  { id: 'crr',    label: 'Rolling resistance coeff. Crr',   min: 0.01, max: 0.4, step: 0.005, v: 0.08 },
+  { id: 'theta',  label: 'Hill angle θ (° , + uphill)',     min: -30, max: 30, step: 0.5, v: 10 },
+  { id: 'alpha',  label: 'Handle angle α (° above surface)', min: 10, max: 80, step: 1, v: 40 },
+  { id: 'height', label: 'Human height (m)',                min: 1.4, max: 2.1, step: 0.01, v: 1.75 },
+  { id: 'k',      label: 'Grip height ratio k (of height)', min: 0.4, max: 0.7, step: 0.01, v: 0.55 },
+  { id: 'mode',   label: 'Push / pull',                     options: ['push', 'pull'], v: 'push' },
+  { id: 'power',  label: 'Sustained human push power (W)',  min: 20, max: 300, step: 5, v: 100 },
+  { id: 'fmax',   label: 'Max comfortable handle force (N)', min: 30, max: 400, step: 5, v: 150 },
+  { id: 'fapp',   label: 'Applied handle force for net-force check (N)', min: -200, max: 400, step: 1, v: 100 },
+];
+const inputsEl = document.getElementById('inputs');
+const vals = {};
+DEFS.forEach(d => {
+  vals[d.id] = d.v;
+  const w = document.createElement('div'); w.className = 'field';
+  if (d.options) {
+    w.innerHTML = `<label>${d.label}</label><select id="n_${d.id}">${d.options.map(o => `<option>${o}</option>`).join('')}</select>`;
+    inputsEl.appendChild(w);
+    w.querySelector('select').addEventListener('input', e => { vals[d.id] = e.target.value; update(); });
+    return;
+  }
+  w.innerHTML = `<label for="n_${d.id}">${d.label}</label>
+    <input type="number" id="n_${d.id}" min="${d.min}" max="${d.max}" step="${d.step}" value="${d.v}">
+    <input type="range" id="r_${d.id}" min="${d.min}" max="${d.max}" step="${d.step}" value="${d.v}">`;
+  inputsEl.appendChild(w);
+  const n = w.querySelector('input[type=number]'), r = w.querySelector('input[type=range]');
+  const set = e => {
+    const x = parseFloat(e.target.value);
+    if (!isFinite(x)) return;
+    vals[d.id] = x; n.value = x; r.value = x; update();
+  };
+  n.addEventListener('input', set); r.addEventListener('input', set);
+});
+
+const f = (x, p = 2) => isFinite(x) ? x.toFixed(p) : '—';
+
+function update() {
+  const r = compute(vals), i = vals, s = r.s;
+  const warn = [];
+  const bad = !(r.denom > 0);
+  if (bad) warn.push('Handle is so shallow/pull so strong that the mower self-jams: cosα − s·Crr·sinα ≤ 0. No finite force works.');
+  if (r.N < 0) warn.push('Normal force is negative: a strong pull lifts the wheels off the ground; results are not physical.');
+  if (!bad && Math.abs(r.F) > i.fmax) warn.push(`Required handle force ${f(Math.abs(r.F), 1)} N exceeds the comfortable limit ${i.fmax} N.`);
+  if (!bad && r.F < 0) warn.push('Negative handle force: the operator must hold the mower back on this downhill.');
+  if (r.L < 0 || !isFinite(r.L)) warn.push('Grip height is below the axle height; check the inputs.');
+  document.getElementById('warnings').innerHTML = warn.map(w => `<div class="warn">${w}</div>`).join('');
+
+  document.getElementById('cards').innerHTML = [
+    [f(r.F, 1) + ' N', 'Required handle force'],
+    [f(r.Fx, 1) + ' N', 'Force along slope'],
+    [f(r.N, 1) + ' N', 'Normal force'],
+    [f(r.Fr, 1) + ' N', 'Rolling resistance'],
+    [f(r.v, 2) + ' m/s', 'Est. mowing speed'],
+    [f(r.v * 2.23694, 2) + ' mph', 'Est. mowing speed'],
+    [f(r.Phuman, 0) + ' W', 'Human power'],
+  ].map(c => `<div class="card"><b>${c[0]}</b><span>${c[1]}</span></div>`).join('');
+
+  const rows = [
+    ['Inputs & geometry'],
+    ['Weight W', 'W = m·g (g = 9.81)', r.W, 'N'],
+    ['Grip height', 'k · H', r.grip, 'm'],
+    ['Handle length L', '(grip − 0.10) / sinα', r.L, 'm'],
+    ['Gravity on the slope'],
+    ['Gravity along slope W∥', 'W·sinθ  (+ resists uphill travel)', r.Wpar, 'N'],
+    ['Gravity normal to slope W⊥', 'W·cosθ', r.Wperp, 'N'],
+    ['Handle force (' + (s === 1 ? 'push' : 'pull') + ')'],
+    ['Denominator', 'cosα − s·Crr·sinα  (s = ' + (s === 1 ? '+1 push' : '−1 pull') + ')', r.denom, ''],
+    ['Required handle force F', '(W∥ + Crr·W⊥) / denominator', r.F, 'N'],
+    ['Handle comp. along slope Fx', 'F·cosα', r.Fx, 'N'],
+    ['Handle comp. normal to slope (into slope) Fn', 's·F·sinα  (push presses down, pull lifts)', r.Fn, 'N'],
+    ['Handle comp. horizontal (ground frame)', 'Fx·cosθ + Fn·sinθ', r.Fwx, 'N'],
+    ['Handle comp. vertical (ground frame, + up)', 'Fx·sinθ − Fn·cosθ', r.Fwy, 'N'],
+    ['Normal force & rolling resistance'],
+    ['Normal force N', 'W⊥ + Fn', r.N, 'N'],
+    ['Rolling resistance Fr', 'Crr · N', r.Fr, 'N'],
+    ['Check: Fx − W∥ − Fr', 'should be 0', r.balance, 'N'],
+    ['Speed & power'],
+    ['Walking-speed limit', '0.65 · H', r.vwalk, 'm/s'],
+    ['Mowing speed v', 'Fx>0: min(limit, P / Fx);  else limit', r.v, 'm/s'],
+    ['Mowing speed', 'v × 2.23694', r.v * 2.23694, 'mph'],
+    ['Human power', 'max(Fx,0)·v', r.Phuman, 'W'],
+    ['Useful mechanical power', '(W∥ + Fr)·v', r.Pmech, 'W'],
+    ['Net-force check with applied force'],
+    ['Net force along slope', `Fapp·cosα − W∥ − Crr·max(W⊥ + s·Fapp·sinα, 0)  (Fapp = ${i.fapp} N)`, r.Fnet, 'N'],
+    ['Acceleration', 'Fnet / m', r.acc, 'm/s²'],
+  ];
+  document.querySelector('#calc tbody').innerHTML = rows.map(x => x.length === 1
+    ? `<tr class="grp"><td colspan="4">${x[0]}</td></tr>`
+    : `<tr><td>${x[0]}</td><td class="f">${x[1]}</td><td class="num">${f(x[2], 3)}</td><td>${x[3]}</td></tr>`).join('');
+
+  drawDiagram(r, i);
+}
+
+function drawDiagram(r, i) {
+  const svg = document.getElementById('diagram');
+  const cx = 380, cy = 250;
+  const px = Math.max(Math.abs(r.W), 1);
+  const sc = 150 / Math.max(px, Math.abs(r.N), Math.abs(r.F), 1);
+  const arrow = (x, y, color, label, dash, ox = 0, oy = 0) => {
+    const x0 = ox, y0 = oy, x1 = ox + x * sc, y1 = oy + y * sc;
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    if (!isFinite(len) || len < 1) return '';
+    const ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+    const hx = x1 - ux * 10, hy = y1 - uy * 10;
+    return `<g stroke="${color}" fill="${color}"><line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke-width="${dash ? 2 : 3.5}" ${dash ? 'stroke-dasharray="6 4"' : ''}/>
+      <polygon points="${x1},${y1} ${hx - uy * 5},${hy + ux * 5} ${hx + uy * 5},${hy - ux * 5}" stroke="none"/>
+      <text x="${x1 + ux * 6 + 4}" y="${y1 + uy * 6 + 4}" stroke="none" font-size="12" font-weight="600">${label}</text></g>`;
+  };
+  const th = i.theta, al = i.alpha * Math.PI / 180, s = r.s;
+  const Lpx = 120;
+  const hubY = -14;
+  const gx = -s * Lpx * Math.cos(al), gy = hubY - Lpx * Math.sin(al);
+  let g = `<line x1="-400" y1="0" x2="400" y2="0" stroke="#4a8a3a" stroke-width="4"/>
+    <rect x="-28" y="-30" width="56" height="18" rx="4" fill="#c33" stroke="#722"/>
+    <circle cx="-20" cy="-10" r="10" fill="#333"/><circle cx="20" cy="-10" r="10" fill="#333"/>
+    <line x1="0" y1="${hubY}" x2="${gx}" y2="${gy}" stroke="#654" stroke-width="5"/>
+    <circle cx="${gx}" cy="${gy}" r="5" fill="#654"/>`;
+  const oy = -20;
+  g += arrow(-r.Wpar, 0, '#888', 'W∥', true, 0, oy);
+  g += arrow(0, r.Wperp, '#888', 'W⊥', true, 0, oy);
+  g += arrow(-r.Wpar, r.Wperp, '#222', 'W = mg', false, 0, oy);
+  g += arrow(0, -r.N, '#1a7', 'N', false, 0, oy);
+  g += arrow(-r.Fr, 0, '#d60', 'Fr', false, 0, -4);
+  g += arrow(r.Fx, r.Fn, '#17c', 'F', false, 0, oy);
+  g += arrow(r.Fx, 0, '#7ad', 'Fx', true, 0, oy);
+  g += arrow(0, r.Fn, '#7ad', 'Fn', true, 0, oy);
+  const hill = `<g transform="translate(${cx},${cy}) rotate(${-th})">${g}</g>`;
+  const wd = `<g stroke="#999" fill="#999" font-size="11"><line x1="40" y1="${cy + 110}" x2="140" y2="${cy + 110}" stroke-dasharray="3 3"/>
+    <text x="40" y="${cy + 126}" stroke="none">horizontal; θ = ${f(th, 1)}°, α = ${f(i.alpha, 0)}°, L = ${f(r.L, 2)} m</text></g>
+    <text x="20" y="24" font-size="13" fill="#333">Travel direction →  (+x along slope)   |   ${s === 1 ? 'PUSH' : 'PULL'}   |   arrows scaled to force</text>`;
+  svg.innerHTML = wd + hill;
+  document.getElementById('legend').innerHTML = [
+    ['#222', 'Weight'], ['#888', 'W∥, W⊥'], ['#1a7', 'Normal N'], ['#d60', 'Rolling resistance'], ['#17c', 'Handle force F'], ['#7ad', 'Fx, Fn components'],
+  ].map(l => `<span><i style="background:${l[0]}"></i>${l[1]}</span>`).join('');
+}
+update();
+</script>
+</body>
+</html>
