@@ -297,6 +297,29 @@ function renderDiagram(svg, cfg, fallbackAspect) {
     out += `<line x1="${h0.x}" y1="${h0.y}" x2="${h1.x}" y2="${h1.y}" stroke="#654" stroke-width="5" stroke-linecap="round"/>
       <circle cx="${h1.x}" cy="${h1.y}" r="5" fill="#654"/>`;
     addSeg(h0, h1); pts.push(h1);
+
+    // stick figure: hands on the grip, feet on the slope, facing the mower (muted so arrows stay prominent)
+    const gx = dir * cfg.handleLen * Math.cos(al), gy = -14 - cfg.handleLen * Math.sin(al);
+    const sy = Math.min(-100, Math.max(-125, gy - 45));
+    const dyv = gy - sy;
+    const sx = gx + dir * Math.max(15, Math.sqrt(Math.max(0, 55 * 55 - dyv * dyv)));
+    const hx = sx + dir * 14, hy = -70;
+    const head = { x: sx - dir * 6, y: sy - 14 };
+    const bones = [
+      [[sx, sy], [hx, hy]],                    // torso
+      [[sx, sy], [gx, gy]],                    // arms to grip
+      [[hx, hy], [hx + dir * 18, 0]],          // legs
+      [[hx, hy], [hx - dir * 14, 0]],
+    ];
+    out += '<g stroke="#8a97a3" stroke-width="3.5" stroke-linecap="round" fill="none">' +
+      bones.map(b => { const a = T(...b[0]), c = T(...b[1]); addSeg(a, c); pts.push(a, c); return `<line x1="${a.x}" y1="${a.y}" x2="${c.x}" y2="${c.y}"/>`; }).join('');
+    const hc = T(head.x, head.y);
+    out += `<circle cx="${hc.x}" cy="${hc.y}" r="10" fill="#f8fbff"/></g>`;
+    [[-10, 0], [10, 0], [0, -10], [0, 10]].forEach(([ox, oy2], k, arr) => {
+      const q = arr[(k + 1) % 4];
+      addSeg({ x: hc.x + ox, y: hc.y + oy2 }, { x: hc.x + q[0], y: hc.y + q[1] });
+    });
+    pts.push({ x: hc.x - 10, y: hc.y - 10 }, { x: hc.x + 10, y: hc.y + 10 });
   }
 
   // arrows in screen space
