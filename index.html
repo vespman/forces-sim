@@ -37,6 +37,7 @@
   .card b { display: block; font-size: 1.35rem; }
   .card span { font-size: .78rem; color: #455; }
   svg { background: #f8fbff; border: 1px solid #d5dde5; border-radius: 6px; }
+  .cap { flex: none; font-size: .75rem; color: #556; margin-top: 2px; }
   .legend span { display: inline-block; margin-right: 14px; font-size: .82rem; }
   .legend i { display: inline-block; width: 18px; height: 4px; margin-right: 4px; vertical-align: middle; }
 </style>
@@ -54,10 +55,12 @@
   <section>
     <h2>Free-body diagram (forces only)</h2>
     <svg id="fbd" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="cap" id="capFbd"></div>
   </section>
   <section>
     <h2>Detailed force diagram (slope frame)</h2>
     <svg id="diagram" viewBox="0 0 760 420" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="cap" id="capDet"></div>
     <div class="legend" id="legend"></div>
   </section>
 </div>
@@ -202,65 +205,191 @@ function update() {
   drawDiagram(r, i);
 }
 
+/* ---------- DIAGRAMS: screen-space layout with label collision avoidance ---------- */
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+function segHitsRect(a, b, r) {
+  let t0 = 0, t1 = 1;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const p = [-dx, dx, -dy, dy], q = [a.x - r.x0, r.x1 - a.x, a.y - r.y0, r.y1 - a.y];
+  for (let k = 0; k < 4; k++) {
+    if (p[k] === 0) { if (q[k] < 0) return false; continue; }
+    const t = q[k] / p[k];
+    if (p[k] < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+    else { if (t < t0) return false; if (t < t1) t1 = t; }
+  }
+  return true;
+}
+const rectsOverlap = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/*
+ cfg: { theta (deg), scale, font, arrows: [{v:[x,y], o:[x,y], color, label, dash, w}],
+        shapes: bool (draw mower + handle), alpha, push, handleLen }
+ Local frame: +x along slope (travel), +y into the slope (SVG convention). Returned drawing is in screen space.
+*/
+function renderDiagram(svg, cfg, fallbackAspect) {
+  const phi = -cfg.theta * Math.PI / 180, c = Math.cos(phi), sn = Math.sin(phi);
+  const T = (x, y) => ({ x: x * c - y * sn, y: x * sn + y * c });
+  const obstacles = [];          // segments [a, b]
+  const pts = [];                // points that must stay inside the viewBox
+  const fs = cfg.font || 12;
+  let out = '';
+  const addSeg = (a, b) => obstacles.push([a, b]);
+
+  // ground / slope line (not part of the bounding box)
+  const g0 = T(-2000, 0), g1 = T(2000, 0);
+  out += `<line x1="${g0.x}" y1="${g0.y}" x2="${g1.x}" y2="${g1.y}" stroke="#4a8a3a" stroke-width="4"/>`;
+  addSeg(g0, g1);
+
+  if (cfg.shapes) {
+    const corners = [T(-28, -30), T(28, -30), T(28, -12), T(-28, -12)];
+    out += `<polygon points="${corners.map(p => p.x + ',' + p.y).join(' ')}" fill="#c33" stroke="#722" stroke-linejoin="round"/>`;
+    corners.forEach((p, k) => { addSeg(p, corners[(k + 1) % 4]); pts.push(p); });
+    [-20, 20].forEach(wx => {
+      const w = T(wx, -10);
+      out += `<circle cx="${w.x}" cy="${w.y}" r="10" fill="#333"/>`;
+      pts.push({ x: w.x - 10, y: w.y - 10 }, { x: w.x + 10, y: w.y + 10 });
+      addSeg({ x: w.x - 10, y: w.y }, { x: w.x + 10, y: w.y });
+      addSeg({ x: w.x, y: w.y - 10 }, { x: w.x, y: w.y + 10 });
+    });
+    const al = cfg.alpha * Math.PI / 180, dir = cfg.push ? -1 : 1;
+    const h0 = T(0, -14), h1 = T(dir * cfg.handleLen * Math.cos(al), -14 - cfg.handleLen * Math.sin(al));
+    out += `<line x1="${h0.x}" y1="${h0.y}" x2="${h1.x}" y2="${h1.y}" stroke="#654" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="${h1.x}" cy="${h1.y}" r="5" fill="#654"/>`;
+    addSeg(h0, h1); pts.push(h1);
+  }
+
+  // arrows in screen space
+  const arrows = [], omitted = [];
+  cfg.arrows.forEach(a => {
+    const s0 = T(a.o[0], a.o[1]);
+    const e = T(a.o[0] + a.v[0] * cfg.scale, a.o[1] + a.v[1] * cfg.scale);
+    const len = Math.hypot(e.x - s0.x, e.y - s0.y);
+    if (!isFinite(len) || len < 3) { omitted.push(a.name || a.label); return; }
+    arrows.push({ ...a, s: s0, e, len, u: { x: (e.x - s0.x) / len, y: (e.y - s0.y) / len } });
+    addSeg(s0, e);
+    pts.push(s0, e);
+  });
+  // draw arrows
+  arrows.forEach(a => {
+    const hl = Math.min(11, a.len * 0.5), hw = hl * 0.5;
+    const bx = a.e.x - a.u.x * hl, by = a.e.y - a.u.y * hl;
+    out += `<g stroke="${a.color}" fill="${a.color}"><line x1="${a.s.x}" y1="${a.s.y}" x2="${bx}" y2="${by}" stroke-width="${a.dash ? 2 : 3.5}" ${a.dash ? 'stroke-dasharray="6 4"' : ''}/>
+      <polygon points="${a.e.x},${a.e.y} ${bx - a.u.y * hw},${by + a.u.x * hw} ${bx + a.u.y * hw},${by - a.u.x * hw}" stroke="none"/></g>`;
+  });
+
+  // label placement: longer arrows first so short ones get the leftover room
+  const placed = [], leaders = [];
+  const order = arrows.slice().sort((p, q) => q.len - p.len);
+  order.forEach(a => {
+    const w = a.label.length * fs * 0.62 + 8, h = fs + 6;
+    const half = (nx, ny) => Math.abs(nx) * w / 2 + Math.abs(ny) * h / 2;
+    const nrm = { x: -a.u.y, y: a.u.x };
+    const at = s => ({ x: a.s.x + a.u.x * s, y: a.s.y + a.u.y * s });
+    const cands = [];
+    const push = (anchor, cx, cy, cost, leader) => cands.push({ anchor, cx, cy, cost, leader });
+    // beyond the tip, sliding further out along the arrow direction
+    [0, 12, 28, 50, 80].forEach(extra => {
+      const d = 4 + extra + half(a.u.x, a.u.y);
+      [0, 1, -1].forEach(sd => [0, 18, 36].forEach(side => {
+        if (sd === 0 && side) return;
+        const dn = sd * (side + (sd ? 6 : 0));
+        push(a.e, a.e.x + a.u.x * d + nrm.x * dn, a.e.y + a.u.y * d + nrm.y * dn, extra * 0.05 + Math.abs(dn) * 0.05, extra >= 28 || Math.abs(dn) > 20);
+      }));
+    });
+    // beside the arrow, at several distances and slide offsets
+    [1, -1].forEach(sd => [4, 12, 24, 40].forEach(gap => {
+      const dn = sd * (gap + half(nrm.x, nrm.y));
+      [0.5, 0.75, 1].forEach(frac => [0, -20, 20, -40, 40, -70, 70].forEach(slide => {
+        const sp = a.len * frac;
+        const anchor = at(sp);
+        const base = at(sp + slide);
+        push(anchor, base.x + nrm.x * dn, base.y + nrm.y * dn, 0.5 + gap * 0.05 + Math.abs(slide) * 0.03, gap >= 24 || Math.abs(slide) >= 40);
+      }));
+    }));
+    let best = null;
+    cands.forEach(cd => {
+      const r = { x0: cd.cx - w / 2 - 2, x1: cd.cx + w / 2 + 2, y0: cd.cy - h / 2 - 2, y1: cd.cy + h / 2 + 2 };
+      let pen = cd.cost;
+      obstacles.forEach(([p, q]) => { if (segHitsRect(p, q, r)) pen += 1000; });
+      placed.forEach(o => { if (rectsOverlap(r, o.r)) pen += 1000; });
+      if (cd.leader) leaders.forEach(([p, q]) => { if (segHitsRect(p, q, r)) pen += 1000; });
+      if (!best || pen < best.pen) best = { pen, cd, r };
+    });
+    if (best.cd.leader) {
+      const lead = [best.cd.anchor, { x: best.cd.cx, y: best.cd.cy }];
+      leaders.push(lead); obstacles.push(lead);
+      out += `<line x1="${lead[0].x}" y1="${lead[0].y}" x2="${lead[1].x}" y2="${lead[1].y}" stroke="${a.color}" stroke-width="1"/>`;
+    }
+    placed.push({ a, r: best.r, cx: best.cd.cx, cy: best.cd.cy, pen: best.pen });
+    pts.push({ x: best.r.x0, y: best.r.y0 }, { x: best.r.x1, y: best.r.y1 });
+  });
+  placed.forEach(o => {
+    out += `<text x="${o.cx}" y="${o.cy}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700"
+      fill="${o.a.color}" stroke="#f8fbff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${o.a.label}</text>`;
+  });
+
+  // fit the view box to the content, matching the container aspect to avoid white space
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  pts.forEach(p => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); });
+  if (!isFinite(x0)) { x0 = -50; x1 = 50; y0 = -50; y1 = 50; }
+  const pad = 8;
+  x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+  const box = svg.getBoundingClientRect();
+  const aspect = box.width > 0 && box.height > 0 ? box.width / box.height : fallbackAspect;
+  let vw = x1 - x0, vh = y1 - y0;
+  if (vw / vh < aspect) { const nw = vh * aspect; x0 -= (nw - vw) / 2; vw = nw; }
+  else { const nh = vw / aspect; y0 -= (nh - vh) / 2; vh = nh; }
+  svg.setAttribute('viewBox', `${x0} ${y0} ${vw} ${vh}`);
+  svg.innerHTML = out;
+  return { omitted, placed, obstacles };
+}
+
 function drawDiagram(r, i) {
-  const svg = document.getElementById('diagram');
-  const cx = 380, cy = 250;
-  const px = Math.max(Math.abs(r.W), 1);
-  const sc0 = 150 / Math.max(px, Math.abs(r.N), Math.abs(r.F), 1);
-  let sc = sc0;
-  const arrow = (x, y, color, label, dash, ox = 0, oy = 0) => {
-    const x0 = ox, y0 = oy, x1 = ox + x * sc, y1 = oy + y * sc;
-    const len = Math.hypot(x1 - x0, y1 - y0);
-    if (!isFinite(len) || len < 1) return '';
-    const ux = (x1 - x0) / len, uy = (y1 - y0) / len;
-    const hx = x1 - ux * 10, hy = y1 - uy * 10;
-    return `<g stroke="${color}" fill="${color}"><line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke-width="${dash ? 2 : 3.5}" ${dash ? 'stroke-dasharray="6 4"' : ''}/>
-      <polygon points="${x1},${y1} ${hx - uy * 5},${hy + ux * 5} ${hx + uy * 5},${hy - ux * 5}" stroke="none"/>
-      <text x="${x1 + ux * 6 + 4}" y="${y1 + uy * 6 + 4}" stroke="none" font-size="12" font-weight="600">${label}</text></g>`;
-  };
-  const th = i.theta, al = i.alpha * Math.PI / 180, s = r.s;
-  const Lpx = 120;
-  const hubY = -14;
-  const gx = -s * Lpx * Math.cos(al), gy = hubY - Lpx * Math.sin(al);
-  let g = `<line x1="-400" y1="0" x2="400" y2="0" stroke="#4a8a3a" stroke-width="4"/>
-    <rect x="-28" y="-30" width="56" height="18" rx="4" fill="#c33" stroke="#722"/>
-    <circle cx="-20" cy="-10" r="10" fill="#333"/><circle cx="20" cy="-10" r="10" fill="#333"/>
-    <line x1="0" y1="${hubY}" x2="${gx}" y2="${gy}" stroke="#654" stroke-width="5"/>
-    <circle cx="${gx}" cy="${gy}" r="5" fill="#654"/>`;
+  const s = r.s;
+  const biggest = Math.max(Math.abs(r.W), Math.abs(r.N), Math.abs(r.F), 1);
+  const scale = 130 / biggest;
   const oy = -20;
-  g += arrow(-r.Wpar, 0, '#888', 'W∥', true, 0, oy);
-  g += arrow(0, r.Wperp, '#888', 'W⊥', true, 0, oy);
-  g += arrow(-r.Wpar, r.Wperp, '#222', 'W = mg', false, 0, oy);
-  g += arrow(0, -r.N, '#1a7', 'N', false, 0, oy);
-  g += arrow(-r.Fr, 0, '#d60', 'Fr', false, 0, -4);
-  g += arrow(r.Fx, r.Fn, '#17c', 'F', false, 0, oy);
-  g += arrow(r.Fx, 0, '#7ad', 'Fx', true, 0, oy);
-  g += arrow(0, r.Fn, '#7ad', 'Fn', true, 0, oy);
-  const hill = `<g transform="translate(${cx},${cy}) rotate(${-th})">${g}</g>`;
-  const wd = `<g stroke="#999" fill="#999" font-size="11"><line x1="40" y1="${cy + 110}" x2="140" y2="${cy + 110}" stroke-dasharray="3 3"/>
-    <text x="40" y="${cy + 126}" stroke="none">horizontal; θ = ${f(th, 1)}°, α = ${f(i.alpha, 0)}°</text></g>
-    <text x="20" y="24" font-size="13" fill="#333">Travel direction →  (+x along slope)   |   ${s === 1 ? 'PUSH' : 'PULL'}   |   arrows scaled to force</text>`;
-  svg.innerHTML = wd + hill;
+  const detailed = [
+    { v: [-r.Wpar, 0], o: [0, oy], color: '#777', label: 'W∥', dash: true },
+    { v: [0, r.Wperp], o: [0, oy], color: '#777', label: 'W⊥', dash: true },
+    { v: [-r.Wpar, r.Wperp], o: [0, oy], color: '#222', label: 'W = mg' },
+    { v: [0, -r.N], o: [0, oy], color: '#1a7', label: 'N' },
+    { v: [-r.Fr, 0], o: [0, -4], color: '#d60', label: 'Fr' },
+    { v: [r.Fx, r.Fn], o: [0, oy], color: '#17c', label: 'F' },
+    { v: [r.Fx, 0], o: [0, oy], color: '#59c', label: 'Fx', dash: true },
+    { v: [0, r.Fn], o: [0, oy], color: '#59c', label: 'Fn', dash: true },
+  ];
+  const d1 = renderDiagram(document.getElementById('diagram'),
+    { theta: i.theta, scale, font: 13, arrows: detailed, shapes: true, alpha: i.alpha, push: s === 1, handleLen: 110 }, 760 / 420);
+  document.getElementById('capDet').textContent =
+    `θ = ${f(i.theta, 1)}°, α = ${f(i.alpha, 0)}°, ${s === 1 ? 'push' : 'pull'}; travel direction is +x along the slope` +
+    (d1.omitted.length ? `; ~zero: ${d1.omitted.join(', ')}` : '');
   document.getElementById('legend').innerHTML = [
-    ['#222', 'Weight'], ['#888', 'W∥, W⊥'], ['#1a7', 'Normal N'], ['#d60', 'Rolling resistance'], ['#17c', 'Handle force F'], ['#7ad', 'Fx, Fn components'],
+    ['#222', 'Weight'], ['#777', 'W∥, W⊥'], ['#1a7', 'Normal N'], ['#d60', 'Rolling resistance'], ['#17c', 'Handle force F'], ['#59c', 'Fx, Fn components'],
   ].map(l => `<span><i style="background:${l[0]}"></i>${l[1]}</span>`).join('');
 
-  // simple free-body diagram: force arrows only
-  sc = 100 / Math.max(Math.abs(r.W), Math.abs(r.N), Math.abs(r.F), 1);
-  let b = `<line x1="-200" y1="0" x2="200" y2="0" stroke="#bbb" stroke-width="2"/><circle r="5" fill="#222"/>`;
-  b += arrow(-r.Wpar, r.Wperp, '#222', `W = ${f(r.W, 0)} N`);
-  b += arrow(0, -r.N, '#1a7', `N = ${f(r.N, 0)} N`);
-  b += arrow(-r.Fr, 0, '#d60', `Fr = ${f(r.Fr, 0)} N`);
-  b += arrow(r.Fx, r.Fn, '#17c', `F = ${f(r.F, 0)} N`);
-  document.getElementById('fbd').innerHTML =
-    `<text x="10" y="20" font-size="12" fill="#333">+x = travel direction, θ = ${f(th, 1)}°, ${s === 1 ? 'push' : 'pull'}</text>
-     <g transform="translate(200,150) rotate(${-th})">${b}</g>`;
-  sc = sc0;
+  const fbd = [
+    { v: [-r.Wpar, r.Wperp], o: [0, 0], color: '#222', label: `W = ${f(r.W, 0)} N`, name: 'W' },
+    { v: [0, -r.N], o: [0, 0], color: '#1a7', label: `N = ${f(r.N, 0)} N`, name: 'N' },
+    { v: [-r.Fr, 0], o: [0, 0], color: '#d60', label: `Fr = ${f(r.Fr, 0)} N`, name: 'Fr' },
+    { v: [r.Fx, r.Fn], o: [0, 0], color: '#17c', label: `F = ${f(r.F, 0)} N`, name: 'F' },
+  ];
+  const d2 = renderDiagram(document.getElementById('fbd'),
+    { theta: i.theta, scale, font: 14, arrows: fbd }, 400 / 300);
+  document.getElementById('fbd').insertAdjacentHTML('beforeend', '<circle r="5" fill="#222"/>');
+  document.getElementById('capFbd').textContent =
+    `+x = travel direction, θ = ${f(i.theta, 1)}°, ${s === 1 ? 'push' : 'pull'}` +
+    (d2.omitted.length ? `; ~zero: ${d2.omitted.join(', ')}` : '');
 }
+window.addEventListener('resize', () => update());
 update();
 </script>
 </body>
 </html>
+
+
+
 
 
 
